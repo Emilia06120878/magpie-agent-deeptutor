@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { desktopWorkspace } from '../lib/home-paths.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DOCTOR = path.join(ROOT, 'tools', 'doctor.mjs');
@@ -167,7 +168,7 @@ test('POSIX installer CheckOnly honors the explicit generic override', {
   const f = fixture();
   t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
   const env = { ...sandboxEnv(f), CHECK_ONLY: '1', MAGPIE_DEEPTUTOR_HOME: f.legacy };
-  const result = spawnSync('sh', [path.join(ROOT, 'install.sh')], {
+  const result = spawnSync('/bin/sh', [path.join(ROOT, 'install.sh')], {
     cwd: ROOT, env, encoding: 'utf8', timeout: 15000,
   });
   assert.equal(result.status, 0, result.stderr);
@@ -207,7 +208,7 @@ test('doctor accepts a workspace reached through a symlinked parent', {
     LOCALAPPDATA: path.join(alias, 'local-app-data'),
     DEEPTUTOR_HOME: '',
   };
-  const chosen = path.join(alias, 'local-app-data', 'Open DeepTutor', 'workspace');
+  const chosen = desktopWorkspace(process.platform, aliasedEnv, aliasedEnv.HOME);
   const link = path.join(alias, 'user-home', '.config', 'magpie', 'deeptutor-home');
   fs.mkdirSync(path.dirname(link), { recursive: true });
   fs.symlinkSync(chosen, link, process.platform === 'win32' ? 'junction' : 'dir');
