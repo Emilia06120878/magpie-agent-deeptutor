@@ -13,7 +13,8 @@
 - **与 DeepTutor 官方配置一致**：写入的是 DeepTutor 运行时真正读取的 `model_catalog.json`，不改 DeepTutor 源码，也不改它的启动方式。
 - **断开即还原**：连接时逐键备份原值，断开或卸载后恢复为写入前的配置，不影响原有的 profile。
 - **资源库 MCP 可选**：Magpie 资源页可以把 MCP 服务勾选给 DeepTutor，插件会翻译到 DeepTutor 的 `mcp.json`；用户自己添加的 MCP 服务不会被覆盖。
-- **不动其它配置**：模型同步不修改 `embedding`、`search`、`setup.json`；MCP 同步只写 `mcp.json` 的 `servers`。
+- **视觉能力同步**：同步 Magpie 显式提供的图片支持状态。未提供状态的模型沿用 DeepTutor 自动识别。
+- **可选嵌入路由**：可单独为 DeepTutor 的 Embedding 服务指定 Magpie 路由。
 - **Open DeepTutor 桌面端**：无需 `DEEPTUTOR_HOME`。插件加载时把 `~/.config/magpie/deeptutor-home` 链到桌面端数据目录（或 CLI 的 `$DEEPTUTOR_HOME`），Magpie 通过该链接检测并写入真实的 `model_catalog.json`，断开还原仍由 Magpie 自己完成。直接安装不写入用户环境变量，也不需要为了探测而重启 Magpie。
 - **跨平台**：Windows、macOS、Linux 使用同一套配置路径与命令。
 
@@ -79,6 +80,20 @@ MAGPIE_DEEPTUTOR_HOME="<workspace>" CHECK_ONLY=1 ./install.sh
 5. **勾选 MCP 服务**：Magpie → 资源库 → MCP，把需要的服务分配给 **DeepTutor**；插件会同步进 DeepTutor 的 MCP 注册表。
 
 > DeepTutor 在对话开始时解析模型路由，新开一个对话即可生效；桌面端请重启 Open DeepTutor，CLI 的 `deeptutor serve` 长期运行时重启一次更稳妥。MCP 注册表也由 DeepTutor 在启动或设置保存时重载。插件不启动也不停止该服务。
+
+---
+
+### 可选的嵌入路由
+
+在 Magpie 中启用支持嵌入的渠道，再配置完整的路由 ID。请将示例路由换成你自己的路由。如果从本地目录安装，请将插件标识替换为该目录。
+
+```sh
+magpie plugin options github:Emilia06120878/magpie-agent-deeptutor '{"embeddingModel":"ollama/bge-m3:latest"}'
+```
+
+重新加载 Magpie 插件宿主，再重开 Open DeepTutor 或重启 `deeptutor serve`。在 DeepTutor 的 Embedding 设置中确认 Magpie profile，并测试连接后再用于知识库。如果网关需要认证，先连接 DeepTutor 聊天 Agent，嵌入配置即可沿用同一网关的密钥。更换嵌入模型后，已有知识库索引可能需要重建。
+
+要还原原有嵌入选择，请先把 `embeddingModel` 设为 `""` 并让插件重新加载，再停用或移除插件。插件会清除自己创建的 profile，若它仍处于激活状态，会恢复原有选择。
 
 ---
 

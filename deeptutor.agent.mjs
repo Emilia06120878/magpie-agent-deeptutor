@@ -52,6 +52,11 @@ function makeModelEntry(candidate, id) {
     entry.context_window = context;
   }
 
+  // An explicit false overrides DeepTutor's name-based vision detection too.
+  if (typeof candidate?.images === 'boolean') {
+    entry.capabilities = { vision: candidate.images };
+  }
+
   return entry;
 }
 

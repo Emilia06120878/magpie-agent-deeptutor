@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { agent } from '../deeptutor.agent.mjs';
+import { agent, connect } from '../deeptutor.agent.mjs';
 import {
   catalogPath,
   deeptutorHome,
@@ -182,4 +182,20 @@ test('linkHome removes only a stale link when the desktop catalog disappears', (
   assert.equal(fs.existsSync(link), false);
   assert.equal(fs.existsSync(s.desktop), true, 'the real workspace must remain');
   fs.rmSync(s.root, { recursive: true, force: true });
+});
+
+test('copies explicit vision flags and leaves unknown capabilities to DeepTutor', () => {
+  const models = [
+    { id: 'channel/publisher/vision-model', images: true },
+    { id: 'channel/vision-named-text-model', images: false },
+    { id: 'channel/unknown' },
+    { id: 'channel/null', images: null },
+    { id: 'channel/string', images: 'false' },
+  ];
+  const result = connect({ gateway: { url: 'http://127.0.0.1:3425' }, model: models[0], models });
+  const entries = result['services.llm.profiles'][0].models;
+  assert.deepEqual(entries.map(({ capabilities }) => capabilities), [
+    { vision: true }, { vision: false }, undefined, undefined, undefined,
+  ]);
+  assert.deepEqual(entries.map(({ model }) => model), models.map(({ id }) => id));
 });

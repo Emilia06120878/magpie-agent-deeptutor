@@ -7,6 +7,7 @@
 // while running. It opens no network listeners and persists no user environment.
 
 import fs from 'node:fs';
+import { syncEmbedding } from './lib/embedding-bridge.mjs';
 import {
   deeptutorHome,
   linkHome,
@@ -68,6 +69,12 @@ function installation(env) {
 
 async function runPlugin(input, options, env = process.env) {
   const result = installation(env);
+  try {
+    result.embedding = syncEmbedding(options, env);
+  } catch (error) {
+    result.embedding = { error: error.message };
+    console.error('[magpie-agent-deeptutor] Embedding bridge:', error.message);
+  }
   const file = statePath(env);
   writeJSONIfChanged(file, {
     ...(readJSON(file, {}) || {}),

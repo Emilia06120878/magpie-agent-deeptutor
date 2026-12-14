@@ -13,7 +13,8 @@ Supports the **Open DeepTutor desktop app** (macOS / Windows) and the **CLI** (W
 - **The same configuration DeepTutor reads**: writes `model_catalog.json`, the file DeepTutor resolves its LLM route from. DeepTutor's source and startup are untouched.
 - **Restored on disconnect**: original values are backed up per key, and disconnecting or uninstalling restores the configuration as it was before, leaving existing profiles intact.
 - **Library MCP servers**: assign MCP servers to DeepTutor in Magpie's Library; the plugin translates them into DeepTutor's `mcp.json` without overwriting servers you added yourself.
-- **Nothing else touched**: model sync leaves `embedding`, `search` and `setup.json` alone; MCP sync writes only `servers` in `mcp.json`.
+- **Vision capability**: copies Magpie's explicit image support flags. Models with no flag use DeepTutor's automatic detection.
+- **Optional embeddings**: select a Magpie route for DeepTutor's Embedding service.
 - **Open DeepTutor desktop app**: no `DEEPTUTOR_HOME` required. On load the plugin links `~/.config/magpie/deeptutor-home` to the desktop data folder (or `$DEEPTUTOR_HOME` for the CLI). Magpie detects and writes the real `model_catalog.json` through that link; disconnect restore stays Magpie's own. Direct installation persists no user environment and needs no Magpie restart just for detection.
 - **Cross-platform**: one set of paths and commands across Windows, macOS and Linux.
 
@@ -79,6 +80,20 @@ The installer persists `DEEPTUTOR_HOME` only for an explicit legacy CLI/custom w
 5. **Assign MCP servers**: Magpie → Library → MCP, and assign the servers you need to **DeepTutor**; the plugin syncs them into DeepTutor's MCP registry.
 
 > DeepTutor resolves its model route when a chat starts, so a new chat is enough. Restart Open DeepTutor for the desktop app, or `deeptutor serve` for a long-lived CLI process. MCP connections reload at startup or when settings are saved. The plugin neither starts nor stops that service.
+
+---
+
+### Optional embedding routing
+
+Enable an embedding-capable route in Magpie, then give the plugin the full route ID. Replace the plugin spec if you installed from a local path and replace the example route with yours.
+
+```sh
+magpie plugin options github:Emilia06120878/magpie-agent-deeptutor '{"embeddingModel":"ollama/bge-m3:latest"}'
+```
+
+Reload the Magpie plugin host and reopen Open DeepTutor or restart `deeptutor serve`. In DeepTutor's Embedding settings, verify the Magpie profile and test the connection before using it with a knowledge base. On an authenticated gateway, first connect the DeepTutor chat agent so the embedding profile can reuse that gateway's key. Changing the embedding model may require rebuilding existing knowledge-base indexes.
+
+To restore the prior embedding selection, set `embeddingModel` to `""` and let the plugin reload before disabling or removing it. The plugin removes its own profile and restores the prior selection if Magpie is still active.
 
 ---
 

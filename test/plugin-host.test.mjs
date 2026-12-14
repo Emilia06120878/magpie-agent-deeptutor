@@ -11,7 +11,8 @@ test('plugin host creates the bridge, syncs MCP and records state in a sandbox H
   const deeptutorHome = path.join(root, 'workspace');
   const settings = path.join(deeptutorHome, 'data', 'user', 'settings');
   fs.mkdirSync(settings, { recursive: true });
-  fs.writeFileSync(path.join(settings, 'model_catalog.json'), '{}\n');
+  const catalogFile = path.join(settings, 'model_catalog.json');
+  fs.writeFileSync(catalogFile, '{"services":{}}\n');
   const bridgeFile = path.join(home, '.config', 'magpie', 'deeptutor-mcp-bridge.json');
   const mcpFile = path.join(settings, 'mcp.json');
   fs.mkdirSync(path.dirname(bridgeFile), { recursive: true });
@@ -23,13 +24,18 @@ test('plugin host creates the bridge, syncs MCP and records state in a sandbox H
   const env = { HOME: home, USERPROFILE: home, DEEPTUTOR_HOME: deeptutorHome };
   assert.equal(plugin.id, 'deeptutor-agent');
   assert.equal(typeof plugin.server, 'function');
-  const hooks = await plugin.server({}, undefined, env);
+  const embeddingModel = 'ollama/bge-m3:latest';
+  const hooks = await plugin.server({}, { embeddingModel }, env);
   assert.deepEqual(hooks, {});
   const mcp = JSON.parse(fs.readFileSync(mcpFile, 'utf8'));
   assert.deepEqual(Object.keys(mcp.servers), ['mine', 'magpie-deeptutor-web']);
   const state = JSON.parse(fs.readFileSync(path.join(home, '.config', 'magpie', '.magpie-deeptutor-state.json'), 'utf8'));
   assert.equal(state.lastLoad.mcp.ok, true);
   assert.equal(state.lastLoad.mcp.count, 1);
+  assert.deepEqual(state.lastLoad.embedding, { changed: true, model: embeddingModel });
+  const catalog = JSON.parse(fs.readFileSync(catalogFile, 'utf8'));
+  assert.equal(catalog.services.embedding.active_model_id, embeddingModel);
+  assert.equal(catalog.services.embedding.profiles[0].base_url, 'http://127.0.0.1:3425/v1/embeddings');
   // The host points the Agents page's link at DEEPTUTOR_HOME.
   const link = path.join(home, '.config', 'magpie', 'deeptutor-home');
   assert.equal(state.lastLoad.home.ok, true);
