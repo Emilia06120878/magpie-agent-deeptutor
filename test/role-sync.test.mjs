@@ -342,3 +342,18 @@ test('syncAuxiliaryRoles auto-heals obsolete llm-model-magpie placeholder task o
   assert.equal(readEffectiveRoles(ws.files).session_title, '');
   assert.equal(res2.snapshot.brokenTaskOverrides.length, 0);
 });
+
+test('UI panel and page HTML version-stamp assets and avoid stale static catalog-data.js', () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const panelHtml = fs.readFileSync(new URL('../ui/panel.html', import.meta.url), 'utf8');
+  const indexHtml = fs.readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
+  const appJs = fs.readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+
+  for (const [name, html] of [['ui/panel.html', panelHtml], ['ui/index.html', indexHtml]]) {
+    assert.ok(html.includes(`app.js?v=${pkg.version}`), `${name} must version-stamp app.js`);
+    assert.ok(html.includes(`style.css?v=${pkg.version}`), `${name} must version-stamp style.css`);
+    assert.doesNotMatch(html, /src="catalog-data\.js"/, `${name} must not load un-busted catalog-data.js`);
+  }
+  assert.match(appJs, /magpie\.onVisibility/, 'ui/app.js must subscribe to magpie.onVisibility');
+  assert.match(appJs, /renderRefreshButton/, 'ui/app.js must reset refresh button state');
+});

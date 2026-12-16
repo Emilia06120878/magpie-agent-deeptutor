@@ -134,6 +134,8 @@
     ? snapshot.roleSpecs
     : FALLBACK_ROLES;
   let models = usableModelsFrom(snapshot);
+  let panelVisible = true;
+  let scriptTick = 0;
 
   function usableModelsFrom(snap) {
     if (!snap || snap.builtinConflict) return [];
@@ -156,6 +158,28 @@
     });
   }
 
+  function loadSnapshotScript() {
+    return new Promise((resolve) => {
+      const prev = document.querySelector('script[data-dt-snapshot="1"]');
+      const script = document.createElement('script');
+      script.dataset.dtSnapshot = '1';
+      script.src = `catalog-data.js?t=${Date.now()}-${++scriptTick}`;
+      let done = false;
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (ok && prev && prev.parentNode) prev.parentNode.removeChild(prev);
+        if (!ok && script.parentNode) script.parentNode.removeChild(script);
+        resolve(ok);
+      };
+      const timer = setTimeout(() => finish(false), 3000);
+      script.onload = () => finish(true);
+      script.onerror = () => finish(false);
+      document.head.appendChild(script);
+    });
+  }
+
   let savedOptions = {};
   if (typeof window.magpie !== 'undefined') {
     try {
@@ -171,8 +195,16 @@
       }
       if (typeof window.magpie.onAction === 'function') {
         window.magpie.onAction(() => {
-          refreshSnapshot({ forceRender: true, reloadOptions: true });
+          refreshSnapshot({ forceRender: true, reloadOptions: true, overwriteDraft: !dirty });
           root.scrollIntoView?.({ behavior: 'smooth' });
+        });
+      }
+      if (typeof window.magpie.onVisibility === 'function') {
+        window.magpie.onVisibility((visible) => {
+          panelVisible = Boolean(visible);
+          if (panelVisible && !saving) {
+            refreshSnapshot({ reloadOptions: true, overwriteDraft: !dirty });
+          }
         });
       }
       if (window.magpie.options?.get) {
@@ -182,6 +214,15 @@
       // Fallback gracefully outside Magpie host (e.g. standalone browser preview).
     }
   }
+
+  // Always load a cache-busted catalog-data.js before initial render so neither
+  // the Agents panel nor the Sidebar page ever paints a stale cached snapshot.
+  await loadSnapshotScript();
+  snapshot = window.__DEEPTUTOR_SNAPSHOT__ || snapshot;
+  roleSpecs = Array.isArray(snapshot?.roleSpecs) && snapshot.roleSpecs.length
+    ? snapshot.roleSpecs
+    : FALLBACK_ROLES;
+  models = usableModelsFrom(snapshot);
 
   // Merge current DeepTutor effective roles with any saved plugin options.
   const draftRoles = {};
@@ -226,54 +267,55 @@
     channel = null;
   }
 
-  function loadSnapshotScript() {
-    return new Promise((resolve) => {
-      const prev = document.querySelector('script[data-dt-snapshot="1"]');
-      const script = document.createElement('script');
-      script.dataset.dtSnapshot = '1';
-      script.src = `catalog-data.js?t=${Date.now()}`;
-      const finish = (ok) => {
-        if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
-        resolve(ok);
-      };
-      script.onload = () => finish(true);
-      script.onerror = () => {
-        if (script.parentNode) script.parentNode.removeChild(script);
-        resolve(false);
-      };
-      document.head.appendChild(script);
-    });
+  function renderRefreshButton() {
+    const btn = root.querySelector('[data-action="refresh"]');
+    if (!btn) return;
+    btn.disabled = refreshing;
+    btn.textContent = refreshing ? dict().refreshing : dict().refresh;
   }
 
   async function refreshSnapshot({ forceRender = false, reloadOptions = false, overwriteDraft = false } = {}) {
     if (refreshing) return;
     refreshing = true;
+    renderRefreshButton();
+    let shouldRender = forceRender;
     try {
       await loadSnapshotScript();
       if (reloadOptions && window.magpie?.options?.get) {
         try {
-          savedOptions = (await window.magpie.options.get()) || savedOptions;
+          const latest = await window.magpie.options.get();
+          if (latest && typeof latest === 'object') {
+            const prevOptFp = JSON.stringify(savedOptions || {});
+            const nextOptFp = JSON.stringify(latest);
+            savedOptions = latest;
+            if (prevOptFp !== nextOptFp) shouldRender = true;
+          }
         } catch {
           // Keep existing savedOptions if host bridge is temporarily busy.
         }
       }
       const nextSnap = window.__DEEPTUTOR_SNAPSHOT__ || null;
       const nextFp = snapshotFingerprint(nextSnap);
-      if (nextFp !== lastFingerprint || forceRender) {
+      if (nextFp !== lastFingerprint) {
         lastFingerprint = nextFp;
         snapshot = nextSnap;
         roleSpecs = Array.isArray(snapshot?.roleSpecs) && snapshot.roleSpecs.length
           ? snapshot.roleSpecs
           : FALLBACK_ROLES;
         models = usableModelsFrom(snapshot);
-        if (!dirty || overwriteDraft) {
-          hydrateDraftRoles(snapshot, savedOptions);
-          if (overwriteDraft) dirty = false;
-        }
-        render();
+        shouldRender = true;
+      }
+      if (shouldRender && (!dirty || overwriteDraft)) {
+        hydrateDraftRoles(snapshot, savedOptions);
+        if (overwriteDraft) dirty = false;
       }
     } finally {
       refreshing = false;
+    }
+    if (shouldRender) {
+      render();
+    } else {
+      renderRefreshButton();
     }
   }
 
@@ -502,6 +544,7 @@
     const refreshBtn = document.createElement('button');
     refreshBtn.type = 'button';
     refreshBtn.className = 'dt-btn dt-btn-compact';
+    refreshBtn.dataset.action = 'refresh';
     refreshBtn.textContent = refreshing ? t.refreshing : t.refresh;
     refreshBtn.disabled = refreshing;
     refreshBtn.addEventListener('click', () => {
@@ -734,8 +777,7 @@
   render();
 
   // Keep Agents panel and Sidebar page live-synchronized even when Magpie
-  // keeps an iframe mounted across model switches or caches catalog-data.js.
-  refreshSnapshot({ reloadOptions: false });
+  // keeps an iframe mounted across tab switches or model changes.
   window.addEventListener('focus', () => {
     refreshSnapshot({ reloadOptions: true });
   });
@@ -745,8 +787,8 @@
     }
   });
   setInterval(() => {
-    if (document.visibilityState === 'visible' && !saving) {
-      refreshSnapshot();
+    if (panelVisible && document.visibilityState !== 'hidden' && !saving) {
+      refreshSnapshot({ reloadOptions: true });
     }
   }, 2500);
 })();

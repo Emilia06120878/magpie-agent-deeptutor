@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.3 — 2026-12-16
+
+**Fix Agents bottom panel stale cache, wire `magpie.onVisibility`, and fix stuck Refresh button**
+
+- Wired Magpie's native `window.magpie.onVisibility((visible) => ...)` lifecycle hook in `ui/app.js` so switching between the Agents page and Sidebar page immediately refreshes both `catalog-data.js` and `magpie.options.get()` (standard `document.visibilitychange` does not fire for CSS-hidden SPA iframes).
+- Removed static un-busted `<script src="catalog-data.js">` from `ui/panel.html` and `ui/index.html`, version-stamped `app.js?v=0.5.3` and `style.css?v=0.5.3` to defeat WebView cache across plugin updates, and loaded a cache-busted `catalog-data.js?t=...` before the first render.
+- Fixed the `Refresh` button getting stuck on `Refreshing…` / `刷新中…` (reset `refreshing = false` before `render()` and added a 3s script-load timeout guard).
+- Synced `magpie.options.get()` during visible polling so changes saved in the Sidebar page reflect in the Agents bottom panel automatically even inside opaque-origin (`sandbox="allow-scripts"`) iframes.
+
 ## 0.5.2 — 2026-12-16
 
 **Live synchronization between Agents panel & Sidebar page + auto-heal stale built-in overrides**
