@@ -87,17 +87,17 @@ function makeWorkspace() {
   return { root, env, files, pluginsFile, stateFile, snapshotFile };
 }
 
-test('AUX_ROLES covers all 14 DeepTutor auxiliary model slots with bilingual labels', () => {
-  assert.equal(AUX_ROLES.length, 14);
+test('AUX_ROLES covers all 15 DeepTutor auxiliary & embedding model slots with bilingual labels', () => {
+  assert.equal(AUX_ROLES.length, 15);
   const keys = new Set(AUX_ROLES.map((r) => r.key));
-  assert.equal(keys.size, 14);
+  assert.equal(keys.size, 15);
   for (const role of AUX_ROLES) {
     assert.ok(role.label && role.labels?.zh, `missing bilingual label for ${role.key}`);
     assert.ok(role.hint && role.hints?.zh, `missing bilingual hint for ${role.key}`);
   }
 });
 
-test('applyRolesToDeepTutor writes all 14 roles cleanly across 4 DeepTutor files and clears them safely', (t) => {
+test('applyRolesToDeepTutor writes all 15 roles cleanly across 4 DeepTutor files and clears them safely', (t) => {
   const ws = makeWorkspace();
   t.after(() => fs.rmSync(ws.root, { recursive: true, force: true }));
 
@@ -116,9 +116,10 @@ test('applyRolesToDeepTutor writes all 14 roles cleanly across 4 DeepTutor files
     image_description: 'group/acme-vision',
     query_rewrite: 'group/acme-fast',
     lightrag_llm: 'group/acme-reason',
+    embedding_model: 'ollama/bge-m3:latest',
   };
 
-  const applied = applyRolesToDeepTutor(desired, ws.files, { writeCatalogMirror: true });
+  const applied = applyRolesToDeepTutor(desired, ws.files, { writeCatalogMirror: true, env: ws.env });
   assert.equal(applied.ok, true);
   assert.equal(applied.changedFiles.length, 4);
 
@@ -130,6 +131,8 @@ test('applyRolesToDeepTutor writes all 14 roles cleanly across 4 DeepTutor files
     selection: { profile_id: PROFILE_ID, model_id: 'group/acme-reason' },
   });
   assert.equal(catalog.magpie_deeptutor.roles.session_title, 'group/acme-fast');
+  assert.equal(catalog.services.embedding.active_profile_id, 'embedding-profile-magpie');
+  assert.equal(catalog.services.embedding.active_model_id, 'ollama/bge-m3:latest');
 
   const docParsing = JSON.parse(fs.readFileSync(ws.files.documentParsingFile, 'utf8'));
   assert.deepEqual(docParsing.image_description_model, { profile_id: PROFILE_ID, model_id: 'group/acme-vision' });
@@ -152,7 +155,8 @@ test('applyRolesToDeepTutor writes all 14 roles cleanly across 4 DeepTutor files
     image_description: '',
     query_rewrite: '',
     lightrag_llm: '',
-  }, ws.files);
+    embedding_model: '',
+  }, ws.files, { env: ws.env });
   assert.equal(cleared.ok, true);
 
   const afterCatalog = JSON.parse(fs.readFileSync(ws.files.catalogFile, 'utf8'));
@@ -160,6 +164,8 @@ test('applyRolesToDeepTutor writes all 14 roles cleanly across 4 DeepTutor files
   assert.equal(afterCatalog.services.task.selection, undefined);
   assert.equal(afterCatalog.services.task.overrides.reading_quiz, undefined);
   assert.ok(afterCatalog.services.task.overrides.session_title, 'untouched overrides remain');
+  assert.equal(afterCatalog.services.embedding.active_profile_id, null);
+  assert.equal(afterCatalog.services.embedding.profiles.length, 0);
 
   assert.equal(JSON.parse(fs.readFileSync(ws.files.documentParsingFile, 'utf8')).image_description_model, null);
   assert.equal(JSON.parse(fs.readFileSync(ws.files.queryRewriteFile, 'utf8')).model, '');
@@ -211,6 +217,28 @@ test('syncAuxiliaryRoles reconciles Magpie panel options and expanded agent.sett
   assert.equal(second.ok, true);
   assert.equal(second.source, 'agent-settings');
   assert.equal(readEffectiveRoles(ws.files).chat_starters, 'group/acme-chat');
+
+  // 3. Standalone `magpie plugin options ... '{"embeddingModel":"..."}'` updates embedding live
+  fs.writeFileSync(ws.pluginsFile, JSON.stringify({
+    plugins: [{
+      spec: 'github:Emilia06120878/magpie-agent-deeptutor',
+      options: {
+        updatedAt: 1000,
+        embeddingModel: 'ollama/bge-m3:latest',
+        roles: { session_title: 'group/acme-fast', image_description: 'group/acme-vision' },
+      },
+    }],
+  }, null, 2));
+
+  const third = syncAuxiliaryRoles({
+    env: ws.env,
+    pluginsFile: ws.pluginsFile,
+    stateFile: ws.stateFile,
+    snapshotFile: ws.snapshotFile,
+  });
+  assert.equal(third.ok, true);
+  assert.equal(third.source, 'plugin-options');
+  assert.equal(readEffectiveRoles(ws.files).embedding_model, 'ollama/bge-m3:latest');
 });
 
 test('inspectMagpieCatalog detects built-in single-model deeptutor conflict and broken task overrides', () => {

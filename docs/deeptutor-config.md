@@ -153,16 +153,17 @@ and declares `model: "services.llm.active_model_id"` so Magpie's own model picke
 sync with the same key. On disconnect Magpie restores the previous `profiles` array and the
 previous active ids by value — the user's own profiles come back.
 
-### Task & auxiliary models (DeepTutor ≥ 1.7.7)
+### Task, auxiliary & embedding models (DeepTutor ≥ 1.7.7)
 
-DeepTutor stores its 14 background / auxiliary model slots across four settings files:
+DeepTutor stores its 15 background, auxiliary & embedding model slots across four settings files:
 
 - `model_catalog.json` → `services.task`: global default (`mode: "reference"`, `selection: { profile_id, model_id }`) plus 10 per-task overrides under `services.task.overrides` (`session_title`, `chat_starters`, `chat_ask_hint`, `mastery_goal_name`, `mastery_ask_hint`, `reading_ask_hint`, `reading_vocabulary`, `reading_translation`, `reading_guidance`, `reading_quiz`).
+- `model_catalog.json` → `services.embedding` (opt-in): plugin-owned `embedding-profile-magpie` pointing at `<gateway>/v1/embeddings` (`send_dimensions: false`, reusing `llm-profile-magpie`'s key only when the gateway origin matches), cleanly removed and restored to the previous selection when cleared.
 - `document_parsing.json` → `image_description_model`: `{ profile_id, model_id }` (or `null`).
 - `query_rewrite.json` → `model`: model id string (or `""`).
 - `lightrag.json` → `llm_profile_id`, `llm_model_id`.
 
-The plugin exposes all 14 slots via `agent.settings` (persisted under `magpie_deeptutor.roles.*` in `model_catalog.json`) and via its Agents page panel / sidebar page (`plugins.json` options). `index.mjs` watches both and materializes changes into the four files above while preserving non-Magpie user profiles.
+The plugin exposes all 15 slots via `agent.settings` (persisted under `magpie_deeptutor.roles.*` in `model_catalog.json`), via its Agents page panel / sidebar page (`plugins.json` options), and via `options.embeddingModel` for standalone embedding configuration. `index.mjs` watches both and materializes changes into the four files above while preserving non-Magpie user profiles.
 
 `setup.json` is deliberately left untouched: it is an input file, and rewriting it would
 only create a second, stale copy of the truth.

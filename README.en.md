@@ -2,7 +2,7 @@
 
 # DeepTutor+ · Magpie Agent Plugin
 
-**Sync Every Magpie Model at Once · Configure All 14 Task & Auxiliary Models in Magpie · Library MCP Bridge**
+**Sync Every Magpie Model at Once · Configure All 15 Task, Auxiliary & Embedding Models in Magpie · Library MCP Bridge**
 
 [![DeepTutor](https://img.shields.io/badge/DeepTutor-%E2%89%A5%201.7.0-4f46e5?style=flat-square)](https://github.com/HKUDS/DeepTutor)
 [![Magpie](https://img.shields.io/badge/Magpie-Agent%20Plugin-111827?style=flat-square)](https://usemagpie.ai)
@@ -24,20 +24,21 @@ Recent releases of Magpie ship a built-in `deeptutor` agent that writes only **o
 | Capability | Magpie built-in `deeptutor` | **DeepTutor+ (`deeptutor-plus`)** |
 | :--- | :---: | :---: |
 | Write every Magpie model & routing group so you can switch inside DeepTutor | Single model only | **Full catalog** (picked model = default) |
-| Map `context_window`, `capabilities.vision`, and `capabilities.reasoning` | No | **Automatic** |
-| Configure all 14 task & auxiliary models directly in Magpie | No | **Expandable row + Agents dropdown panel** |
+| Map `context_window`, explicit `capabilities.vision` (`true`/`false`), and `capabilities.reasoning` | No | **Automatic** |
+| Configure all 14 task/auxiliary models + optional Embedding route in Magpie | No | **Expandable row + Agents dropdown panel** |
 | Library MCP sync with loopback SSRF allowlist & health checks | Basic | **Full translation + diagnostics** |
-| Clean restore on disconnect (`embedding`, `search`, `setup.json` untouched) | Yes | **Yes** |
+| Clean restore on disconnect (`search`, `setup.json` untouched; Embedding opt-in & restorable) | Yes | **Yes** |
 
 ---
 
 ## Highlights
 
 - **Entire Magpie Catalog in One Click**: Every model and routing group Magpie exposes is written into DeepTutor's live `model_catalog.json` under the `Magpie` profile, with your picked model set as active default.
-- **Capability-Aware Entries**: Carries positive integer `context_window`, `capabilities.vision`, `capabilities.reasoning`, and supported reasoning effort levels so DeepTutor's vision picker and reasoning controls work automatically.
-- **All 14 Auxiliary & Task Models Managed Inside Magpie**:
-  - **Expandable Agent Row (`agent.settings`)**: Expand **DeepTutor+** on Magpie's Agents page (or use `magpie deeptutor-plus <key> <model>`) to configure core chat tasks right inline, with Mastery, Reading, Parsing and RAG models tucked under Advanced.
-  - **Native-Themed Dropdown Panel & Sidebar Page**: Embedded directly at the bottom of Magpie's Agents page and in the Plugins sidebar with real model dropdowns, vision/reasoning badges, one-click batch-fill for all 11 task models, and one-click reset.
+- **Capability-Aware Entries**: Carries positive integer `context_window`, explicit `capabilities.vision` (both `true` and `false`, overriding name-based guesses while leaving unspecified models to DeepTutor's auto-detection), `capabilities.reasoning`, and supported reasoning effort levels.
+- **All 15 Auxiliary, Task & Embedding Models Managed Inside Magpie**:
+  - **Expandable Agent Row (`agent.settings`)**: Expand **DeepTutor+** on Magpie's Agents page (or use `magpie deeptutor-plus <key> <model>`) to configure core chat tasks right inline, with Mastery, Reading, Parsing, RAG, and optional **Embedding routing** tucked under Advanced.
+  - **Native-Themed Dropdown Panel & Sidebar Page**: Embedded directly at the bottom of Magpie's Agents page and in the Plugins sidebar with real model dropdowns, an embedding combobox, vision/reasoning badges, one-click batch-fill for all 11 task models, and one-click reset.
+  - **Optional Magpie Embedding Routing**: Route DeepTutor's Embedding service through Magpie's `/v1/embeddings` endpoint via the UI panel, expanded settings, or `magpie plugin options` — reusing the chat gateway key only on the same origin and restoring the prior selection when cleared.
 - **Library MCP Bridge + Diagnostics**: Translates Magpie Library HTTP, SSE, and stdio MCP servers into DeepTutor's `mcp.json` under the `magpie-deeptutor-` prefix, auto-enables `allow_private_network: true` for loopback HTTP/SSE servers, and preserves all user-owned servers.
 - **Zero-Env Desktop Auto-Discovery**: Automatically finds Open DeepTutor on Windows, macOS, and Linux via `~/.config/magpie/deeptutor-home`, while honoring an explicit `DEEPTUTOR_HOME` for CLI or custom workspaces.
 
@@ -84,13 +85,13 @@ curl -fsSL https://raw.githubusercontent.com/Emilia06120878/magpie-agent-deeptut
 
 1. Disconnect built-in `DeepTutor` on the Agents page (or run `magpie deeptutor disconnect`).
 2. Under **DeepTutor+**, pick your default main chat model — every Magpie model is synced at once.
-3. Configure any of the 14 task/auxiliary models using either the **DeepTutor+ Task Models** dropdown panel on the Agents page, the **DeepTutor+** sidebar page, or the expanded **DeepTutor+** row.
+3. Configure any of the 15 task, auxiliary & embedding models using either the **DeepTutor+ Task Models** dropdown panel on the Agents page, the **DeepTutor+** sidebar page, or the expanded **DeepTutor+** row.
 4. Assign Library MCP servers to **DeepTutor+** if desired.
 5. Start a new chat in DeepTutor (restart Open DeepTutor after changing MCP servers).
 
 ---
 
-## All 14 Task & Auxiliary Models
+## All 15 Task, Auxiliary & Embedding Models
 
 | Group | Key | Purpose | DeepTutor Target | Row Visibility |
 | :--- | :--- | :--- | :--- | :---: |
@@ -108,8 +109,15 @@ curl -fsSL https://raw.githubusercontent.com/Emilia06120878/magpie-agent-deeptut
 | **Parsing** | `image_description` | Vision model for figure captioning | `document_parsing.json` → `image_description_model` | Advanced |
 | **RAG** | `query_rewrite` | Retrieval query rewriting | `query_rewrite.json` → `model` | Advanced |
 | **RAG** | `lightrag_llm` | Dedicated LightRAG default LLM | `lightrag.json` → `llm_profile_id / llm_model_id` | Advanced |
+| **RAG** | `embedding_model` | Knowledge base embedding route (qualified `provider/model`) | `model_catalog.json` → `services.embedding` (`/v1/embeddings`) | Advanced |
 
-> Leaving any role empty cleanly removes its Magpie override and falls back to the global task or main chat model without touching non-Magpie user profiles.
+> Leaving any role empty cleanly removes its Magpie override (clearing `embedding_model` removes `embedding-profile-magpie` and restores the previous embedding selection) without touching non-Magpie user profiles.
+>
+> **Optional plugin-options CLI for embeddings**:
+> ```bash
+> magpie plugin options github:Emilia06120878/magpie-agent-deeptutor '{"embeddingModel":"ollama/bge-m3:latest"}'
+> ```
+> Verify the connection in DeepTutor's Embedding settings before indexing; changing embedding models may require rebuilding existing knowledge-base indexes.
 
 ---
 
@@ -124,7 +132,7 @@ Magpie Agents Page (DeepTutor+)
   ├── Expanded Row / Agents Panel / Sidebar Page
   │                       └── Updates magpie_deeptutor.roles or plugins.json options
   │                             └── index.mjs (Bun host directory watcher)
-  │                                   ├── Syncs services.task + 10 task overrides
+  │                                   ├── Syncs services.task + 10 task overrides + optional services.embedding
   │                                   ├── Syncs document_parsing.json, query_rewrite.json, lightrag.json
   │                                   └── Refreshes ui/catalog-data.js (zero-network CSP-safe snapshot)
   │

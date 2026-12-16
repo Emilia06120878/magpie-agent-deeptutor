@@ -36,9 +36,11 @@ import {
   mcpConfigPath,
   statePath,
 } from '../lib/constants.mjs';
+import { inspectEmbeddingProfile } from '../lib/embedding-bridge.mjs';
 import { catalogOf, desktopWorkspace } from '../lib/home-paths.mjs';
 import { diagnoseMcpRegistry } from '../lib/mcp-bridge.mjs';
 import { inspectMagpieCatalog, readEffectiveRoles, resolveRoleFiles } from '../lib/role-sync.mjs';
+import { AUX_ROLES } from '../lib/roles.mjs';
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIN_VERSION = [1, 7, 0];
@@ -201,6 +203,7 @@ function inspectCatalog(file) {
     const llm = json?.services?.llm;
     if (!llm) return { ok: false, reason: 'no services.llm section' };
     const magpie = inspectMagpieCatalog(json);
+    const embedding = inspectEmbeddingProfile(json);
     return {
       ok: true,
       profiles: Array.isArray(llm.profiles) ? llm.profiles.length : 0,
@@ -210,6 +213,7 @@ function inspectCatalog(file) {
       magpieModelCount: magpie.modelCount,
       builtinConflict: magpie.builtinConflict,
       brokenTaskOverrides: magpie.brokenTaskOverrides,
+      embedding,
     };
   } catch (err) {
     return { ok: false, reason: `cannot parse: ${err.message}` };
@@ -392,10 +396,13 @@ function main() {
     if (chosen?.catalogInfo?.ok) {
       const c = chosen.catalogInfo;
       console.log(`  services.llm  : ${c.profiles} profile(s), ${c.magpieModelCount} Magpie model(s), active=${c.activeProfileId ?? 'null'}/${c.activeModelId ?? 'null'}`);
+      if (c.embedding?.managed) {
+        console.log(`  embedding     : ${c.embedding.model} (${c.embedding.active ? 'active' : 'installed, inactive'}) -> ${c.embedding.baseUrl}`);
+      }
     }
     if (roles) {
       const activeRoles = Object.entries(roles).filter(([, v]) => v);
-      console.log(`  aux roles     : ${activeRoles.length}/14 configured`);
+      console.log(`  aux roles     : ${activeRoles.length}/${AUX_ROLES.length} configured`);
     }
     console.log('  MCP bridge    :', bridge);
     console.log('  MCP registry  :', mcp);

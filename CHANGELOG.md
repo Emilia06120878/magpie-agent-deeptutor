@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.1 — 2026-12-16
+
+**Magpie Embedding routing & explicit vision capability sync**
+
+- Merged and adapted [PR #2](https://github.com/Emilia06120878/magpie-agent-deeptutor/pull/2) from **@sdloghub**, preserving the contributor's original commits.
+- Added optional Magpie Embedding routing (`lib/embedding-bridge.mjs`):
+  - Configure a qualified Magpie embedding route (`provider/model`) via `magpie plugin options <plugin> '{"embeddingModel":"ollama/bge-m3:latest"}'`, via **DeepTutor+**'s expanded `agent.settings` (`magpie deeptutor-plus embedding_model <provider/model>`), or directly in the Magpie Agents panel / sidebar page.
+  - Writes a plugin-owned `embedding-profile-magpie` pointing at `<gateway>/v1/embeddings` (reusing the chat gateway key only when the origin matches, setting `send_dimensions: false`), preserves manual DeepTutor-side selections on reload, and restores the prior embedding selection when cleared.
+  - Added Embedding status reporting to `tools/doctor.mjs` and the UI snapshot.
+- Synced explicit `images: false` flags from Magpie as `capabilities.vision: false` (in addition to `vision: true`, `reasoning`, and `codex_supported_reasoning_levels`), overriding DeepTutor's name-based vision detection when Magpie declares a model does not accept images. Models without a boolean flag still defer to DeepTutor's automatic detection.
+- Fixed platform-specific test fixtures in `test/detection.test.mjs` (`/bin/sh`, `desktopWorkspace()`, and POSIX symlink types) so `npm test` runs cleanly on Windows, macOS, and Linux.
+
 ## 0.5.0 — 2026-12-16
 
 **Fix single-model collision with Magpie's built-in `deeptutor` agent**

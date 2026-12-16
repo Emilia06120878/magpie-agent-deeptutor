@@ -2,7 +2,7 @@
 
 # DeepTutor+ · Magpie Agent Plugin
 
-**一次接入全部 Magpie 模型 · 14 项小功能模型可视化配置 · 资源库 MCP 自动桥接**
+**一次接入全部 Magpie 模型 · 15 项小功能与嵌入模型可视化配置 · 资源库 MCP 自动桥接**
 
 [![DeepTutor](https://img.shields.io/badge/DeepTutor-%E2%89%A5%201.7.0-4f46e5?style=flat-square)](https://github.com/HKUDS/DeepTutor)
 [![Magpie](https://img.shields.io/badge/Magpie-Agent%20Plugin-111827?style=flat-square)](https://usemagpie.ai)
@@ -26,20 +26,21 @@
 | 能力对比 | Magpie 内置 `deeptutor` | **DeepTutor+ (`deeptutor-plus`)** |
 | :--- | :---: | :---: |
 | 写入全部 Magpie 模型与路由组，支持 DeepTutor 内自由切换 | 仅写入单个选中模型 | **全量同步**（选中项自动设为默认） |
-| 同步模型上下文窗口、视觉能力 (`vision`) 与推理能力 (`reasoning`) | 否 | **自动映射** |
-| 在 Magpie 中直接配置 14 项小功能 / 快速模型 | 否 | **展开行 + Agents 面板双支持** |
+| 同步模型上下文窗口、显式视觉能力 (`vision: true/false`) 与推理能力 (`reasoning`) | 否 | **自动映射** |
+| 在 Magpie 中直接配置 14 项小功能模型 + 可选 Embedding 嵌入模型 | 否 | **展开行 + Agents 面板双支持** |
 | 同步 Magpie 资源库 MCP（自动兼容本地回环 SSRF 白名单） | 仅基础桥接 | **完整翻译 + 健康诊断** |
-| 断开即按原值还原，不改动 `embedding` / `search` / `setup.json` | 是 | **是** |
+| 断开即按原值还原，不改动 `search` / `setup.json`（Embedding 按需可选、清空还原） | 是 | **是** |
 
 ---
 
 ## 核心特性
 
 - **全量模型一次写入**：Magpie 提供的所有模型与路由组一次性写入 DeepTutor 的 `model_catalog.json`，你在 Magpie 选中的模型自动设为默认，其余模型随时可在 DeepTutor 界面自由切换。
-- **能力元数据自动识别**：自动将 Magpie 模型的 `context`、`images` 与 `efforts` 映射为 DeepTutor 的 `context_window`、`capabilities.vision` 与 `capabilities.reasoning`，让视觉模型筛选与推理档位开箱即用。
-- **14 项小功能模型一站式配置**：
-  - **原生展开行**：在 Magpie → **Agents** 点击展开 **DeepTutor+**，即可直接配置核心任务模型（全局任务、会话标题、会话建议、对话追问提示）以及折叠在高级项中的学习、阅读、文档图片描述与知识库 RAG 模型；同样支持 CLI `magpie deeptutor-plus <key> <model>`。
-  - **Agents 面板 & 侧边栏页面**：在 Magpie 的 Agents 页面下方直接提供原生主题下拉选择器，支持视觉标签展示、**一键批量应用到全部 11 项任务模型**、一键重置，并自动双向同步。
+- **能力元数据自动识别**：自动将 Magpie 模型的 `context`、显式 `images`（`true` 与 `false` 均同步，未声明则交由 DeepTutor 自动识别）与 `efforts` 映射为 DeepTutor 的 `context_window`、`capabilities.vision` 与 `capabilities.reasoning`，避免按名称误判并让视觉筛选与推理档位开箱即用。
+- **15 项小功能 & 嵌入模型一站式配置**：
+  - **原生展开行**：在 Magpie → **Agents** 点击展开 **DeepTutor+**，即可直接配置核心任务模型（全局任务、会话标题、会话建议、对话追问提示）以及折叠在高级项中的学习、阅读、文档图片描述、知识库 RAG 与可选的 **Embedding 嵌入路由**；同样支持 CLI `magpie deeptutor-plus <key> <model>`。
+  - **Agents 面板 & 侧边栏页面**：在 Magpie 的 Agents 页面下方直接提供原生主题下拉选择器与嵌入模型组合输入框，支持视觉标签展示、**一键批量应用到全部 11 项任务模型**、一键重置，并自动双向同步。
+  - **可选的 Embedding 路由**：支持通过面板 / 展开行或 `magpie plugin options` 为 DeepTutor 的 Embedding 服务指定完整 Magpie 路由 ID（写入 `/v1/embeddings`，同网关自动复用密钥、跨网关隔离密钥，留空即删除插件 profile 并还原原选择）。
 - **资源库 MCP 智能桥接**：将 Magpie 资源库分配给 **DeepTutor+** 的 HTTP / SSE / stdio MCP 服务翻译至 DeepTutor 的 `mcp.json`（统一使用 `magpie-deeptutor-` 前缀，绝不覆盖用户自建服务），并为 `127.0.0.1` / `localhost` HTTP 服务自动写入 `allow_private_network: true`。
 - **零环境变量自动发现**：支持 **Open DeepTutor 桌面端**（Windows / macOS / Linux）与 **CLI**（`$DEEPTUTOR_HOME`），通过固定符号链接 `~/.config/magpie/deeptutor-home` 直连真实工作区。
 - **开箱即用的健康体检**：`node tools/doctor.mjs` 一键排查内置单模型冲突、悬空的任务模型引用、失效的 MCP 运行时 PID 文件（如未启动的桌面端 MCP 桥接）与可执行路径问题。
@@ -95,7 +96,7 @@ curl -fsSL https://raw.githubusercontent.com/Emilia06120878/magpie-agent-deeptut
 
 ---
 
-## 全部 14 项小功能 / 辅助模型
+## 全部 15 项小功能 / 辅助与嵌入模型
 
 | 分组 | Setting Key / CLI 键名 | 功能说明 | DeepTutor 目标文件 | 默认展示 |
 | :--- | :--- | :--- | :--- | :---: |
@@ -113,8 +114,15 @@ curl -fsSL https://raw.githubusercontent.com/Emilia06120878/magpie-agent-deeptut
 | **文档解析** | `image_description` | 文档插图描述（视觉模型） | `document_parsing.json` → `image_description_model` | 高级 |
 | **知识库 RAG** | `query_rewrite` | 检索查询改写 | `query_rewrite.json` → `model` | 高级 |
 | **知识库 RAG** | `lightrag_llm` | LightRAG 知识图谱默认 LLM | `lightrag.json` → `llm_profile_id / llm_model_id` | 高级 |
+| **知识库 RAG** | `embedding_model` | 知识库 Embedding 嵌入模型（需填写完整 `provider/model`） | `model_catalog.json` → `services.embedding` (`/v1/embeddings`) | 高级 |
 
-> 留空任意一项即自动移除对应的 Magpie 覆盖，优雅回退到全局任务模型或主对话模型；非 Magpie 的用户自定义 Provider 不会被误删。
+> 留空任意一项即自动移除对应的 Magpie 覆盖（`embedding_model` 留空会清除插件创建的 `embedding-profile-magpie` 并还原原有嵌入选择），非 Magpie 的用户自定义 Provider 不会被误删。
+>
+> **可选 CLI 方式配置嵌入路由**：也兼容直接通过插件选项写入（将示例路由替换为你的实际嵌入路由）：
+> ```bash
+> magpie plugin options github:Emilia06120878/magpie-agent-deeptutor '{"embeddingModel":"ollama/bge-m3:latest"}'
+> ```
+> 更换嵌入模型后，建议在 DeepTutor 的 Embedding 设置中先测试连接，已有知识库索引可能需要重建。
 
 ---
 
@@ -129,7 +137,7 @@ Magpie Agents 页 (DeepTutor+)
   ├── 展开行 / Agents 面板 / 侧边栏页
   │                  └── 写入 magpie_deeptutor.roles 或 plugins.json options
   │                        └── index.mjs (Bun 宿主目录监听)
-  │                              ├── 同步 model_catalog.json → services.task + overrides
+  │                              ├── 同步 model_catalog.json → services.task + overrides + 可选 services.embedding
   │                              ├── 同步 document_parsing.json / query_rewrite.json / lightrag.json
   │                              └── 刷新 ui/catalog-data.js（离线零网络提供下拉列表）
   │

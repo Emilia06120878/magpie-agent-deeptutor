@@ -37,6 +37,9 @@
       followTask: 'Follow global task model (default)',
       unset: 'Unset (DeepTutor default)',
       visionOnly: 'Vision',
+      embeddingBadge: 'Embedding',
+      embeddingPlaceholder: 'provider/model (empty restores prior)',
+      embeddingInvalid: 'Embedding model must be a full provider/model route ID.',
       advancedCount: (n) => `${n} items`,
       groups: {
         chat: 'Core Chat Tasks',
@@ -73,6 +76,9 @@
       followTask: '跟随全局任务模型（默认）',
       unset: '不指定（使用 DeepTutor 默认）',
       visionOnly: '视觉',
+      embeddingBadge: '嵌入',
+      embeddingPlaceholder: '填写 provider/model（留空还原原配置）',
+      embeddingInvalid: '嵌入模型需填写完整的 provider/model 路由 ID。',
       advancedCount: (n) => `${n} 项`,
       groups: {
         chat: '核心对话任务（常驻）',
@@ -110,6 +116,7 @@
     { key: 'image_description', group: 'parsing', target: 'document_parsing', requiresVision: true, label: 'Document image caption model', labels: { zh: '文档图片描述视觉模型' }, hint: 'Vision model for figure captions.', hints: { zh: '文档插图描述视觉模型。' }, advanced: true },
     { key: 'query_rewrite', group: 'rag', target: 'query_rewrite', label: 'RAG query rewrite model', labels: { zh: '检索查询改写模型' }, hint: 'Rewrites retrieval queries.', hints: { zh: '知识库检索查询改写。' }, advanced: true },
     { key: 'lightrag_llm', group: 'rag', target: 'lightrag', label: 'LightRAG default LLM', labels: { zh: 'LightRAG 知识图谱模型' }, hint: 'Dedicated LightRAG LLM.', hints: { zh: 'LightRAG 默认 LLM。' }, advanced: true },
+    { key: 'embedding_model', group: 'rag', target: 'embedding', inputMode: 'combobox', label: 'Knowledge base embedding model', labels: { zh: '知识库嵌入模型 (Embedding)' }, hint: 'Full provider/model route for /v1/embeddings.', hints: { zh: '填写 provider/model 写入 /v1/embeddings，留空还原原配置。' }, advanced: true },
   ];
 
   const snapshot = window.__DEEPTUTOR_SNAPSHOT__ || null;
@@ -148,7 +155,14 @@
   const draftRoles = {};
   const snapRoles = snapshot?.roles || {};
   const optRoles = (savedOptions && typeof savedOptions.roles === 'object' && savedOptions.roles) || {};
+  const optEmbedding = typeof savedOptions?.embeddingModel === 'string' ? savedOptions.embeddingModel.trim() : '';
   for (const spec of roleSpecs) {
+    if (spec.key === 'embedding_model') {
+      draftRoles[spec.key] = (typeof snapRoles[spec.key] === 'string' && snapRoles[spec.key])
+        || optEmbedding
+        || (typeof optRoles[spec.key] === 'string' ? optRoles[spec.key] : '');
+      continue;
+    }
     draftRoles[spec.key] = typeof snapRoles[spec.key] === 'string'
       ? snapRoles[spec.key]
       : (typeof optRoles[spec.key] === 'string' ? optRoles[spec.key] : '');
@@ -236,6 +250,43 @@
     return select;
   }
 
+  function buildCombobox(spec) {
+    const wrap = document.createElement('div');
+    wrap.className = 'dt-combobox';
+
+    const listId = `dt-datalist-${spec.key}`;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'dt-input';
+    input.dataset.roleKey = spec.key;
+    input.setAttribute('list', listId);
+    input.placeholder = dict().embeddingPlaceholder;
+    input.value = draftRoles[spec.key] || '';
+
+    const datalist = document.createElement('datalist');
+    datalist.id = listId;
+    for (const m of models) {
+      const opt = document.createElement('option');
+      opt.value = m.id;
+      opt.label = optionLabel(m);
+      datalist.appendChild(opt);
+    }
+
+    input.addEventListener('input', () => {
+      draftRoles[spec.key] = input.value.trim();
+      statusText = '';
+      statusKind = '';
+      updateStatusEl();
+    });
+
+    wrap.append(input, datalist);
+    return wrap;
+  }
+
+  function buildControl(spec) {
+    return spec.inputMode === 'combobox' ? buildCombobox(spec) : buildSelect(spec);
+  }
+
   function updateStatusEl() {
     const el = root.querySelector('.dt-status-msg');
     if (!el) return;
@@ -246,6 +297,13 @@
   async function saveDraft() {
     if (saving) return;
     const t = dict();
+    const embValue = (draftRoles.embedding_model || '').trim();
+    if (embValue && !/^[\w.-]+\/[\w.:@+~/-]+$/.test(embValue)) {
+      statusText = t.embeddingInvalid;
+      statusKind = 'error';
+      updateStatusEl();
+      return;
+    }
     // Respect Magpie's 1-call/second limit on magpie.options.set().
     const waitMs = Math.max(0, 1050 - (Date.now() - lastSaveMs));
     saving = true;
@@ -258,7 +316,8 @@
       if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
       const nextOptions = {
         ...(savedOptions && typeof savedOptions === 'object' ? savedOptions : {}),
-        roles: { ...draftRoles },
+        roles: { ...draftRoles, embedding_model: embValue },
+        embeddingModel: embValue,
         updatedAt: Date.now(),
       };
       if (window.magpie?.options?.set) {
@@ -473,6 +532,11 @@
           badge.className = 'dt-badge';
           badge.textContent = t.visionOnly;
           labelRow.appendChild(badge);
+        } else if (spec.target === 'embedding') {
+          const badge = document.createElement('span');
+          badge.className = 'dt-badge';
+          badge.textContent = t.embeddingBadge;
+          labelRow.appendChild(badge);
         }
 
         const hint = document.createElement('div');
@@ -483,7 +547,7 @@
 
         const control = document.createElement('div');
         control.className = 'dt-row-control';
-        control.appendChild(buildSelect(spec));
+        control.appendChild(buildControl(spec));
 
         row.append(meta, control);
         body.appendChild(row);

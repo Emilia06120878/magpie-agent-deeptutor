@@ -76,9 +76,10 @@ function makeModelEntry(candidate, id) {
 
   // Carry declared capabilities so DeepTutor's vision model picker and
   // reasoning effort controls recognize Magpie models automatically.
+  // An explicit false overrides DeepTutor's name-based vision detection too.
   const capabilities = {};
-  if (candidate && candidate.images === true) {
-    capabilities.vision = true;
+  if (candidate && typeof candidate.images === 'boolean') {
+    capabilities.vision = candidate.images;
   }
   const efforts = normalizeEfforts(candidate && candidate.efforts);
   if (efforts.length > 0) {

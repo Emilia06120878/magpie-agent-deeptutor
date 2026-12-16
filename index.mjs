@@ -6,14 +6,16 @@
 //   2. Syncs Magpie Library MCP picks from the Claude-shaped bridge into
 //      DeepTutor's `mcp.json` (preserving user servers and enabling loopback
 //      private-network access when needed).
-//   3. Synchronizes all 14 DeepTutor auxiliary / task model roles between
-//      Magpie's expanded Agent settings, Magpie's Agents Panel/Page options,
-//      and DeepTutor's live settings files (`model_catalog.json`,
-//      `document_parsing.json`, `query_rewrite.json`, `lightrag.json`).
+//   3. Synchronizes all 15 DeepTutor auxiliary, task & embedding model roles
+//      between Magpie's expanded Agent settings, Magpie's Agents Panel/Page
+//      options, `options.embeddingModel`, and DeepTutor's live settings files
+//      (`model_catalog.json`, `document_parsing.json`, `query_rewrite.json`,
+//      `lightrag.json`).
 //   4. Keeps `ui/catalog-data.js` fresh so the sandboxed Magpie Panel/Page can
 //      render real model dropdowns with zero network requests.
 
 import fs from 'node:fs';
+import { syncEmbedding } from './lib/embedding-bridge.mjs';
 import {
   DOCUMENT_PARSING_FILE,
   LIGHTRAG_FILE,
@@ -21,6 +23,7 @@ import {
   MCP_CONFIG_FILE,
   PLUGINS_JSON_FILE,
   QUERY_REWRITE_FILE,
+  catalogPath,
   configRoot,
   deeptutorHome,
   linkHome,
@@ -149,7 +152,23 @@ export function stopWatchers() {
   watchers = [];
 }
 
-function installation(env, { snapshotFile = uiSnapshotPath(), watch = true } = {}) {
+function syncEmbeddingFromHost(options, env = process.env) {
+  const hasExplicit = Boolean(options && Object.prototype.hasOwnProperty.call(options, 'embeddingModel'));
+  if (hasExplicit) {
+    return syncEmbedding(options, env);
+  }
+  const home = deeptutorHome(env);
+  if (home) {
+    const catalog = readJSON(catalogPath(home), null);
+    const settingsEmb = catalog?.magpie_deeptutor?.roles?.embedding_model;
+    if (typeof settingsEmb === 'string' && settingsEmb.trim()) {
+      return syncEmbedding({ embeddingModel: settingsEmb.trim() }, env);
+    }
+  }
+  return syncEmbedding(options, env);
+}
+
+function installation(env, { snapshotFile = uiSnapshotPath(), watch = true } = {}, options = undefined) {
   // Before anything else: the Agents page detects and writes DeepTutor+ through this link.
   const home = linkHome(env);
   if (!home.ok) console.error('[magpie-agent-deeptutor] home link:', home.reason);
@@ -157,6 +176,13 @@ function installation(env, { snapshotFile = uiSnapshotPath(), watch = true } = {
   const mcpFile = mcpConfigPath(env);
   const bridge = { created: ensureBridgeFile(bridgeFile), path: bridgeFile };
   const mcp = runGuarded(() => syncBridge(env)) || { ok: false, reason: 'busy' };
+  let embedding;
+  try {
+    embedding = runGuarded(() => syncEmbeddingFromHost(options, env)) || { changed: false };
+  } catch (error) {
+    embedding = { error: error.message };
+    console.error('[magpie-agent-deeptutor] Embedding bridge:', error.message);
+  }
   const roles = runGuarded(() => syncRolesAndSnapshot(env, { snapshotFile })) || { ok: false, reason: 'busy' };
   if (watch) startWatchers(env, snapshotFile);
   return {
@@ -165,6 +191,7 @@ function installation(env, { snapshotFile = uiSnapshotPath(), watch = true } = {
     mcpFile: mcpFile || null,
     bridge,
     mcp,
+    embedding,
     roles: {
       ok: roles.ok,
       source: roles.source,
@@ -175,8 +202,8 @@ function installation(env, { snapshotFile = uiSnapshotPath(), watch = true } = {
   };
 }
 
-async function runPlugin(_input, _options, env = process.env, extra = {}) {
-  const result = installation(env, extra);
+async function runPlugin(_input, options, env = process.env, extra = {}) {
+  const result = installation(env, extra, options);
   const file = statePath(env);
   writeJSONIfChanged(file, {
     ...(readJSON(file, {}) || {}),

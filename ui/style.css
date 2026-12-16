@@ -296,9 +296,28 @@ html, body {
   min-width: 0;
 }
 
-.dt-row-control .dt-select {
+.dt-row-control .dt-select,
+.dt-row-control .dt-combobox {
   flex: 1 1 auto;
   width: 100%;
+}
+
+.dt-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--dt-border);
+  background: var(--dt-bg);
+  color: var(--dt-fg);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.dt-input:focus {
+  outline: none;
+  border-color: var(--dt-accent);
 }
 
 .dt-footer {

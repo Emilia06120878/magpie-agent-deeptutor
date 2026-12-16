@@ -100,11 +100,12 @@ test('library declares a Claude-format MCP bridge', () => {
   assert.equal(agent.library.mcp, '~/.config/magpie/deeptutor-mcp-bridge.json');
   assert.equal(agent.library.mcpFormat, 'claude');
 });
-test('settings exposes all 14 auxiliary model roles within Magpie limits', () => {
-  assert.equal(agent.settings.length, 14);
+test('settings exposes all 15 auxiliary & embedding model roles within Magpie limits', () => {
+  assert.equal(agent.settings.length, 15);
   assert.ok(agent.settings.some((s) => s.key === 'session_title' && s.advanced === false));
   assert.ok(agent.settings.some((s) => s.key === 'chat_starters' && s.advanced === false));
   assert.ok(agent.settings.some((s) => s.key === 'image_description' && s.advanced === true));
+  assert.ok(agent.settings.some((s) => s.key === 'embedding_model' && s.advanced === true));
 });
 
 console.log('\nconnect() output');
