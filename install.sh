@@ -15,6 +15,8 @@ valid_home() { [ -n "$1" ] && [ -f "$1/data/user/settings/model_catalog.json" ];
 DESKTOP_HOME=''
 if [ "$(uname -s)" = 'Darwin' ]; then
   DESKTOP_HOME="$HOME/Library/Application Support/Open DeepTutor/workspace"
+elif [ "$(uname -s)" = 'Linux' ]; then
+  DESKTOP_HOME="${XDG_CONFIG_HOME:-$HOME/.config}/Open DeepTutor/workspace"
 fi
 
 SELECTED_HOME=''
@@ -120,7 +122,8 @@ else
   say 'Installed. Restart Magpie so its desktop process inherits DEEPTUTOR_HOME.'
 fi
 say 'Then:'
-say '  1. Magpie -> Agents -> DeepTutor -> pick a model'
-say '  2. DeepTutor -> Settings -> model list -> the Magpie profile'
+say '  1. If Magpie built-in "DeepTutor" is connected, disconnect it first: magpie deeptutor disconnect'
+say '  2. Magpie -> Agents -> DeepTutor+ -> pick your default model (all Magpie models sync at once)'
+say '  3. Expand DeepTutor+ or use the Agents panel below to pick task/auxiliary models'
 say ""
 "$MAGPIE" ls 2>/dev/null | grep -i deeptutor || true

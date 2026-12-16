@@ -232,10 +232,36 @@ test('doctor rejects a home link that points to a different workspace', {
   assert.ok(report.problems.some((problem) => problem.includes('not the selected workspace')));
 });
 
+test('doctor warns when Magpie built-in single-model deeptutor is active', {
+  skip: !desktopPlatform,
+}, (t) => {
+  const f = fixture();
+  t.after(() => fs.rmSync(f.root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(f.desktop, 'data', 'user', 'settings', 'model_catalog.json'), JSON.stringify({
+    services: {
+      llm: {
+        active_profile_id: 'llm-profile-magpie',
+        active_model_id: 'llm-model-magpie',
+        profiles: [{
+          id: 'llm-profile-magpie',
+          name: 'magpie',
+          models: [{ id: 'llm-model-magpie', name: 'group/acme-chat', model: 'group/acme-chat' }],
+        }],
+      },
+    },
+  }));
+  const { report, status } = doctor([], { ...sandboxEnv(f), DEEPTUTOR_HOME: '' });
+  assert.equal(status, 0);
+  assert.equal(report.catalog.builtinConflict, true);
+  assert.ok(report.warnings.some((w) => w.includes('llm-model-magpie')));
+});
+
 test('runtime rules and documentation contain no paths from the development machine', () => {
   const files = [
     'deeptutor.agent.mjs', 'index.mjs', 'install.ps1', 'install.sh',
     'tools/doctor.mjs', 'lib/home-paths.mjs', 'lib/constants.mjs',
+    'lib/roles.mjs', 'lib/role-sync.mjs', 'lib/mcp-bridge.mjs',
+    'ui/app.js',
   ];
   for (const relative of files) {
     const text = fs.readFileSync(path.join(ROOT, relative), 'utf8');
@@ -251,7 +277,7 @@ test('documentation and tests show no private or proxy address from the developm
   const files = [
     'README.md', 'README.en.md', 'CHANGELOG.md',
     'docs/deeptutor-config.md', 'docs/deeptutor-mcp.md', 'docs/agent-plugin-contract.md',
-    'test/run-tests.mjs', 'test/fixtures/model_catalog.json',
+    'test/run-tests.mjs', 'test/role-sync.test.mjs', 'test/fixtures/model_catalog.json',
   ];
   // IPv4 only; IPv6 private addresses (fe80::/10, fc00::/7) are not checked.
   // 127.0.0.1 and ::1 are the plugin's own gateway and stay allowed, as do the

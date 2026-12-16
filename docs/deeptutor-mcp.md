@@ -71,8 +71,8 @@ Magpie Library (assign MCP servers to DeepTutor)
 
 | Magpie bridge | DeepTutor `servers` entry |
 | --- | --- |
-| `type: "http"` with URL | `type: "streamableHttp"`, URL and string headers preserved |
-| `type: "sse"` with URL | `type: "sse"`, URL and string headers preserved |
+| `type: "http"` with URL | `type: "streamableHttp"`, URL and string headers preserved; loopback URLs auto-set `allow_private_network: true` |
+| `type: "sse"` with URL | `type: "sse"`, URL and string headers preserved; loopback URLs auto-set `allow_private_network: true` |
 | `type: "stdio"` with command | `type: "stdio"`, command, string args and string env preserved |
 | `disabled: true` | `enabled: false` |
 | server name `name` | `magpie-deeptutor-name` |

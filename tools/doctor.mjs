@@ -1,23 +1,26 @@
 #!/usr/bin/env node
-// Preflight for the DeepTutor agent plugin.
+// Preflight & health diagnostics for the DeepTutor+ Magpie agent plugin.
 //
-// The plugin itself runs in Magpie's moejs sandbox and therefore cannot touch the
-// filesystem or the environment. Everything that needs to look at the machine happens
-// here, before you install the plugin:
+// The agent descriptor runs in Magpie's moejs sandbox and cannot touch the
+// filesystem or environment. Everything that inspects the machine lives here:
 //
-//   1. environment route  — DEEPTUTOR_HOME, when explicitly configured
-//   2. desktop route      — the OS-specific Open DeepTutor workspace
-//   3. candidate paths    — common locations + the dir of the `deeptutor` binary
+//   1. environment route  — DEEPTUTOR_HOME / MAGPIE_DEEPTUTOR_HOME
+//   2. desktop route      — OS-specific Open DeepTutor workspace
+//   3. candidate paths    — common locations + parent of the `deeptutor` binary
 //   4. manual route       — --home <path> (always wins)
 //
-// It also reports the Library MCP bridge and DeepTutor's live mcp.json.
+// Also diagnoses:
+//   - Magpie built-in single-model `deeptutor` collision (`llm-model-magpie`)
+//   - All 14 auxiliary / task model assignments & dangling references
+//   - Library MCP bridge and live `mcp.json` health (dead `--runtime` PIDs,
+//     missing executables, SSRF-blocked loopback URLs)
 //
 // Usage:
 //   node tools/doctor.mjs
 //   node tools/doctor.mjs --home <path>
 //   node tools/doctor.mjs --json
 //
-// Exit codes: 0 ready, 1 not found, 2 found but not take-over-able (version/paths).
+// Exit codes: 0 ready, 1 not found / not ready, 2 found but too old.
 
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -25,12 +28,19 @@ import { homedir, platform } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { MCP_SERVER_PREFIX, homeLinkPath, mcpBridgePath, mcpConfigPath, statePath } from '../lib/constants.mjs';
+import {
+  MCP_SERVER_PREFIX,
+  PLUGIN_ID,
+  homeLinkPath,
+  mcpBridgePath,
+  mcpConfigPath,
+  statePath,
+} from '../lib/constants.mjs';
 import { catalogOf, desktopWorkspace } from '../lib/home-paths.mjs';
+import { diagnoseMcpRegistry } from '../lib/mcp-bridge.mjs';
+import { inspectMagpieCatalog, readEffectiveRoles, resolveRoleFiles } from '../lib/role-sync.mjs';
 
-// tools/ lives one level below the package root — that is what you hand to `magpie plugin add`.
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
 const MIN_VERSION = [1, 7, 0];
 
 function parseArgs(argv) {
@@ -85,10 +95,7 @@ function candidates() {
     if (!out.some((c) => c.path === v)) out.push({ path: v, why });
   };
 
-  // The POSIX installer's explicit override has the same meaning here.
   push(process.env.MAGPIE_DEEPTUTOR_HOME, 'MAGPIE_DEEPTUTOR_HOME');
-  // An explicit home is authoritative, matching the plugin host. Otherwise use
-  // the standard desktop location derived from the OS and current user.
   push(process.env.DEEPTUTOR_HOME, 'DEEPTUTOR_HOME');
   push(desktopWorkspace(), 'Open DeepTutor desktop workspace');
   push(process.cwd(), 'current directory');
@@ -112,9 +119,6 @@ function candidates() {
   return out;
 }
 
-// `deeptutor` has no --version flag (it is a click app: `deeptutor --version`
-// answers "No such option"). The version is therefore read from the installed
-// distribution's `deeptutor-<x.y.z>.dist-info` directory.
 function distInfoRoots(home, bin) {
   const roots = [];
   const push = (p) => {
@@ -196,12 +200,16 @@ function inspectCatalog(file) {
     const json = JSON.parse(readFileSync(file, 'utf8'));
     const llm = json?.services?.llm;
     if (!llm) return { ok: false, reason: 'no services.llm section' };
+    const magpie = inspectMagpieCatalog(json);
     return {
       ok: true,
       profiles: Array.isArray(llm.profiles) ? llm.profiles.length : 0,
       activeProfileId: llm.active_profile_id ?? null,
       activeModelId: llm.active_model_id ?? null,
-      magpieProfile: (llm.profiles || []).some((p) => p?.id === 'llm-profile-magpie'),
+      magpieProfile: magpie.modelCount > 0 || (llm.profiles || []).some((p) => p?.id === 'llm-profile-magpie'),
+      magpieModelCount: magpie.modelCount,
+      builtinConflict: magpie.builtinConflict,
+      brokenTaskOverrides: magpie.brokenTaskOverrides,
     };
   } catch (err) {
     return { ok: false, reason: `cannot parse: ${err.message}` };
@@ -215,15 +223,17 @@ function inspectMcp(file) {
       ? json.servers
       : {};
     const names = Object.keys(servers);
+    const health = diagnoseMcpRegistry(file);
     return {
       ok: true,
       exists: true,
       servers: names.length,
       userServers: names.filter((name) => !name.startsWith(MCP_SERVER_PREFIX)).length,
       syncedServers: names.filter((name) => name.startsWith(MCP_SERVER_PREFIX)).length,
+      issues: health.issues,
     };
   } catch (err) {
-    return { ok: false, exists: existsSync(file), reason: err.message };
+    return { ok: false, exists: existsSync(file), reason: err.message, issues: [] };
   }
 }
 
@@ -282,8 +292,6 @@ function main() {
   const desktop = Boolean(
     chosen && desktopHome && path.relative(path.resolve(expand(desktopHome)), chosen.path) === '',
   );
-  // A desktop install may also have an unrelated legacy CLI on PATH. Do not
-  // attribute that CLI's version to the desktop workspace or require the CLI.
   const version = desktop ? null : detectVersion(bin, chosen?.path);
   const doctorEnv = chosen ? { ...process.env, DEEPTUTOR_HOME: chosen.path } : process.env;
   const bridge = mcpBridgePath(doctorEnv);
@@ -291,15 +299,17 @@ function main() {
   const bridgeInfo = inspectBridge(bridge);
   const mcpInfo = inspectMcp(mcp);
   const homeLink = inspectHomeLink(homeLinkPath());
+  const roleFiles = chosen ? resolveRoleFiles(doctorEnv) : null;
+  const roles = roleFiles ? readEffectiveRoles(roleFiles) : null;
 
   let verdict = 'ready';
   const problems = [];
+  const warnings = [];
+
   if (!chosen) verdict = 'not-found';
   else {
     if (!chosen.catalogInfo?.ok) problems.push(`model_catalog.json missing or invalid: ${chosen.catalogInfo?.reason ?? 'not found'}`);
     if (!desktop) {
-      // The descriptor no longer needs a CLI on PATH. Check a version only
-      // when one is actually discoverable, and reject a known old runtime.
       if (bin && !version) problems.push('could not determine the DeepTutor version (run `deeptutor --version`)');
       else if (version && !versionOk(version.parts)) problems.push(`DeepTutor ${version.version} < 1.7.0: detected, but not take-over-able`);
     }
@@ -309,8 +319,6 @@ function main() {
       const actual = path.resolve(homeLink.target);
       let expected = path.resolve(chosen.path);
       try {
-        // The target is already realpath'd; resolve the chosen path the same
-        // way so a symlinked HOME (/tmp, /var, autofs) is not a false mismatch.
         expected = realpathSync(chosen.path);
       } catch {
         // A missing workspace is reported separately; compare lexically.
@@ -321,21 +329,33 @@ function main() {
       if (!same) problems.push(`home link points to ${actual}, not the selected workspace ${expected}`);
     }
     if (chosen) {
-      // The plugin host creates the bridge and mcp.json on first load. A missing
-      // file is normal before installation; an unreadable existing one is not.
       if (bridgeInfo.exists && !bridgeInfo.ok) problems.push(`MCP bridge file cannot be parsed: ${bridgeInfo.reason}`);
       if (mcpInfo.exists && !mcpInfo.ok) problems.push(`DeepTutor MCP registry cannot be parsed: ${mcpInfo.reason}`);
+    }
+    if (chosen.catalogInfo?.builtinConflict) {
+      warnings.push(
+        `Magpie's built-in single-model "deeptutor" agent is currently active (active_model_id=llm-model-magpie). Run "magpie deeptutor disconnect" and connect "${PLUGIN_ID}" (DeepTutor+) instead to sync all models.`,
+      );
+    }
+    for (const broken of chosen.catalogInfo?.brokenTaskOverrides || []) {
+      warnings.push(`task override "${broken.role}" points to missing model "${broken.modelId}"`);
+    }
+    for (const issue of mcpInfo.issues || []) {
+      warnings.push(`MCP server "${issue.server}": ${issue.message}`);
     }
     if (problems.length) verdict = version && !versionOk(version.parts) ? 'too-old' : 'not-ready';
   }
 
   const report = {
     verdict,
+    agentId: PLUGIN_ID,
     problems,
+    warnings,
     deeptutorHome: chosen?.path ?? null,
     foundBy: chosen?.why ?? null,
     catalogPath: chosen?.catalog ?? null,
     catalog: chosen?.catalogInfo ?? null,
+    roles,
     binary: desktop ? null : bin,
     desktop,
     version,
@@ -359,7 +379,8 @@ function main() {
   }
 
   if (!args.quiet) {
-    console.log('DeepTutor preflight');
+    console.log('DeepTutor+ preflight');
+    console.log('  agent id      :', PLUGIN_ID);
     console.log('  runtime       :', desktop ? 'Open DeepTutor desktop (managed)' : 'DeepTutor CLI');
     console.log('  binary        :', desktop ? '(not required)' : bin ?? '(not on PATH)');
     console.log('  version       :', desktop ? 'managed by the desktop app' : version ? `${version.version} (${version.source})` : 'unknown');
@@ -370,7 +391,11 @@ function main() {
     if (chosen) console.log('  catalog       :', chosen.catalog);
     if (chosen?.catalogInfo?.ok) {
       const c = chosen.catalogInfo;
-      console.log(`  services.llm  : ${c.profiles} profile(s), active=${c.activeProfileId ?? 'null'}/${c.activeModelId ?? 'null'}`);
+      console.log(`  services.llm  : ${c.profiles} profile(s), ${c.magpieModelCount} Magpie model(s), active=${c.activeProfileId ?? 'null'}/${c.activeModelId ?? 'null'}`);
+    }
+    if (roles) {
+      const activeRoles = Object.entries(roles).filter(([, v]) => v);
+      console.log(`  aux roles     : ${activeRoles.length}/14 configured`);
     }
     console.log('  MCP bridge    :', bridge);
     console.log('  MCP registry  :', mcp);
@@ -383,11 +408,14 @@ function main() {
     console.log('');
   }
 
+  for (const w of warnings) console.log(`WARNING: ${w}`);
+  if (warnings.length) console.log('');
+
   if (verdict === 'ready') {
     console.log('READY — the plugin can take over this installation.');
     console.log(`Install:  magpie plugin add ${PLUGIN_ROOT}`);
-    console.log('Then:     magpie agents   (DeepTutor should be listed)');
-    console.log('Library:  assign MCP servers to DeepTutor; the bridge syncs them to mcp.json');
+    console.log(`Then:     magpie ${PLUGIN_ID} <provider/model>   (or select DeepTutor+ on the Agents page)`);
+    console.log('Library:  assign MCP servers to DeepTutor+; the bridge syncs them to mcp.json');
     process.exit(0);
   }
 

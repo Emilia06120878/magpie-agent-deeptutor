@@ -1,21 +1,29 @@
-// DeepTutor agent plugin for Magpie.
+// DeepTutor+ agent plugin for Magpie.
 //
 // Runs in Magpie's moejs runtime: pure ECMAScript only. No Node APIs, no fs,
 // no fetch, no process.env, no timers. Everything this file can do is declare
-// an agent and compute the keys Magpie should write into DeepTutor's config.
+// an agent, expose its expandable settings, and compute the keys Magpie writes
+// into DeepTutor's live model catalog.
 //
-// What it writes: the live LLM route of DeepTutor, i.e. the `services.llm`
-// section of `<home>/data/user/settings/model_catalog.json`, reached through
-// the `~/.config/magpie/deeptutor-home` link that index.mjs maintains.
-// (`setup.json` is only the input file for `deeptutor config apply`; editing it
-// has no effect on a running DeepTutor — see docs/deeptutor-config.md.)
-//
-// Every model Magpie offers this agent is written into one profile, so
-// DeepTutor's own model picker lists them all and the user can switch between
-// them inside DeepTutor without going back to Magpie.
+// Why `deeptutor-plus` instead of `deeptutor`:
+// Magpie added a built-in `deeptutor` agent (also claiming `open-deeptutor` and
+// `deep-tutor`) that writes only a single picked model (`llm-model-magpie`).
+// Magpie refuses any plugin whose id collides with a built-in agent. Using
+// `deeptutor-plus` lets this plugin load alongside Magpie's built-ins so users
+// get the entire Magpie model catalog, full capability metadata, and expandable
+// task/auxiliary model configuration.
 
-const PROFILE_ID = 'llm-profile-magpie';
-const PROFILE_NAME = 'Magpie';
+import {
+  AGENT_ALIASES,
+  AGENT_ID,
+  AGENT_NAME,
+  PROFILE_ID,
+  PROFILE_NAME,
+  VALID_REASONING_EFFORTS,
+  buildAgentSettings,
+} from './lib/roles.mjs';
+
+const VALID_EFFORT_SET = new Set(VALID_REASONING_EFFORTS);
 
 // DeepTutor's own app icon, embedded as a data URL so the Agent row carries the
 // real mark without the plugin hosting or fetching anything at runtime.
@@ -31,6 +39,20 @@ function usableModelId(candidate) {
   if (!candidate || candidate.id == null) return '';
   const id = String(candidate.id);
   return id.trim() ? id : '';
+}
+
+function normalizeEfforts(efforts) {
+  if (!Array.isArray(efforts)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of efforts) {
+    if (typeof raw !== 'string') continue;
+    const level = raw.trim().toLowerCase();
+    if (!level || !VALID_EFFORT_SET.has(level) || seen.has(level)) continue;
+    seen.add(level);
+    out.push(level);
+  }
+  return out;
 }
 
 function makeModelEntry(candidate, id) {
@@ -52,12 +74,28 @@ function makeModelEntry(candidate, id) {
     entry.context_window = context;
   }
 
+  // Carry declared capabilities so DeepTutor's vision model picker and
+  // reasoning effort controls recognize Magpie models automatically.
+  const capabilities = {};
+  if (candidate && candidate.images === true) {
+    capabilities.vision = true;
+  }
+  const efforts = normalizeEfforts(candidate && candidate.efforts);
+  if (efforts.length > 0) {
+    capabilities.reasoning = true;
+    entry.codex_supported_reasoning_levels = efforts;
+  }
+  if (Object.keys(capabilities).length > 0) {
+    entry.capabilities = capabilities;
+  }
+
   return entry;
 }
 
 export const agent = {
-  id: 'deeptutor',
-  name: 'DeepTutor',
+  id: AGENT_ID,
+  name: AGENT_NAME,
+  aliases: AGENT_ALIASES,
   icon: ICON,
   // A link the plugin host (index.mjs) points at the real DeepTutor home:
   // $DEEPTUTOR_HOME for the CLI, or Open DeepTutor's data folder for the
@@ -66,10 +104,10 @@ export const agent = {
   dir: '~/.config/magpie/deeptutor-home',
   config: '~/.config/magpie/deeptutor-home/data/user/settings/model_catalog.json',
   format: 'json',
-  // Dotted path inside model_catalog.json that holds the selected model id.
+  // Dotted path inside model_catalog.json that holds the selected default model id.
   model: 'services.llm.active_model_id',
   notice:
-    'DeepTutor resolves its LLM route when a chat starts: start a new chat (or restart Open DeepTutor / `deeptutor serve`) to use the new model.',
+    'All Magpie models have been written to DeepTutor with your picked model set as default. Start a new chat (or restart Open DeepTutor / `deeptutor serve`) to apply; task & auxiliary models sync automatically.',
   library: {
     // Magpie writes the Library's MCP picks here in Claude's object shape.
     // index.mjs translates the bridge into DeepTutor's `servers` object.
@@ -77,22 +115,28 @@ export const agent = {
     mcp: '~/.config/magpie/deeptutor-mcp-bridge.json',
     mcpFormat: 'claude',
   },
+  // Expandable per-feature model slots shown directly under DeepTutor+ on
+  // Magpie's Agents page (and configurable via CLI). index.mjs materializes
+  // them into DeepTutor's services.task, document_parsing.json,
+  // query_rewrite.json and lightrag.json.
+  settings: buildAgentSettings(),
 };
 
 /**
- * Called by Magpie whenever a model is picked for this agent.
+ * Called by Magpie whenever a model is picked for this agent or when Magpie's
+ * model catalog changes.
  *
  * @param {object} input
  * @param {{url:string, v1:string, key:string}} input.gateway
- * @param {{id:string, name?:string, context?:number, ...}} input.model
+ * @param {{id:string, name?:string, context?:number, images?:boolean, efforts?:string[], ...}} input.model
  * @param {Array<object>} [input.models] every model Magpie offers this agent
  * @param {object} input.agent  `{ id, config }`
  * @returns {Record<string, unknown>} key-path -> value pairs to merge in place
  */
 export function connect({ gateway, model, models }) {
   const modelId = usableModelId(model);
-  if (!modelId) throw new Error('DeepTutor: no model id was given');
-  if (!gateway || !gateway.url) throw new Error('DeepTutor: magpie gateway is missing');
+  if (!modelId) throw new Error('DeepTutor+: no model id was given');
+  if (!gateway || !gateway.url) throw new Error('DeepTutor+: magpie gateway is missing');
 
   const base = trimBase(gateway.url);
   const candidates = Array.isArray(models) && models.length > 0 ? models : [model];

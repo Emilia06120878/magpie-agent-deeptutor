@@ -117,7 +117,8 @@ if ($isDesktopHome) {
     Write-Host 'Installed. Restart Magpie so its desktop process inherits DEEPTUTOR_HOME.'
 }
 Write-Host 'Then:'
-Write-Host '  1. Magpie -> Agents -> DeepTutor -> pick a model'
-Write-Host '  2. DeepTutor -> Settings -> model list -> the Magpie profile'
+Write-Host '  1. If Magpie built-in "DeepTutor" is connected, disconnect it first: magpie deeptutor disconnect'
+Write-Host '  2. Magpie -> Agents -> DeepTutor+ -> pick your default model (all Magpie models sync at once)'
+Write-Host '  3. Expand DeepTutor+ or use the Agents panel below to pick task/auxiliary models'
 Write-Host ''
 & $magpie ls | Select-String -Pattern 'DeepTutor'

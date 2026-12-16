@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.5.0 — 2026-12-16
+
+**Fix single-model collision with Magpie's built-in `deeptutor` agent**
+
+- Renamed the plugin agent ID from `deeptutor` to `deeptutor-plus` (display name `DeepTutor+`, aliases `dt-plus`, `deeptutor-all`) so Magpie no longer refuses the plugin after adding its own built-in single-model `deeptutor` agent.
+- Full Magpie model catalog sync works again on Windows, macOS, and Linux, setting the model selected in Magpie as DeepTutor's active default while exposing every other Magpie model in DeepTutor's model picker.
+- Mapped Magpie model capability flags (`images` → `capabilities.vision`, `efforts` → `capabilities.reasoning` and `codex_supported_reasoning_levels`) onto synced DeepTutor model entries.
+
+**All 14 DeepTutor task & auxiliary models configurable from Magpie**
+
+- Added `agent.settings` (bilingual labels/hints, core vs. advanced grouping) on the expandable **DeepTutor+** row for all 14 DeepTutor auxiliary model slots:
+  - Global task default (`task_default`) + all 10 per-task overrides (`session_title`, `chat_starters`, `chat_ask_hint`, `mastery_goal_name`, `mastery_ask_hint`, `reading_ask_hint`, `reading_vocabulary`, `reading_translation`, `reading_guidance`, `reading_quiz`).
+  - Document image caption vision model (`image_description` → `document_parsing.json`), RAG query rewrite model (`query_rewrite` → `query_rewrite.json`), and LightRAG default LLM (`lightrag_llm` → `lightrag.json`).
+- Added a native-themed Magpie Agents page panel (`ui/panel.html`), sidebar page (`ui/index.html`), and agent row menu action with real model dropdown pickers, vision/reasoning badges, and one-click batch fill/reset.
+- Added two-way role sync in `lib/role-sync.mjs` and atomic directory watchers in `index.mjs` so atomic rename writes never drop file-watch events.
+
+**MCP bridge, Linux desktop discovery & diagnostics**
+
+- Automatically sets `allow_private_network: true` for loopback HTTP/SSE MCP servers translated from Magpie's Library so DeepTutor 1.7.x's SSRF guard does not block local Magpie MCP tools.
+- Added `diagnoseMcpRegistry()` and upgraded `tools/doctor.mjs` to catch built-in single-model `deeptutor` conflicts (`llm-model-magpie`), broken task override references, dead ephemeral `--runtime` PID MCP entries (such as closed desktop app bridges), and missing stdio binaries.
+- Added Linux Open DeepTutor desktop workspace discovery (`$XDG_CONFIG_HOME` / `~/.config/Open DeepTutor/workspace`).
+- Rewrote `README.md` and `README.en.md` from scratch.
+
 ## 0.4.1 — 2026-11-28
 
 **Discover card icon**

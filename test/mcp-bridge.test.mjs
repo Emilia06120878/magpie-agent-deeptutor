@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  diagnoseMcpRegistry,
   ensureBridgeFile,
   removeOwnedServers,
   syncMcpBridge,
@@ -27,8 +28,10 @@ test('translates Claude-format HTTP, SSE and stdio entries', () => {
     'magpie-deeptutor-web',
   ]);
   assert.equal(result.servers['magpie-deeptutor-web'].type, 'streamableHttp');
+  assert.equal(result.servers['magpie-deeptutor-web'].allow_private_network, true);
   assert.deepEqual(result.servers['magpie-deeptutor-web'].headers, { Authorization: 'Bearer k' });
   assert.equal(result.servers['magpie-deeptutor-events'].type, 'sse');
+  assert.equal(result.servers['magpie-deeptutor-events'].allow_private_network, undefined);
   assert.equal(result.servers['magpie-deeptutor-tools'].type, 'stdio');
   assert.deepEqual(result.servers['magpie-deeptutor-tools'].args, ['tool.js']);
   assert.deepEqual(result.servers['magpie-deeptutor-tools'].env, { A: 'B' });
@@ -171,5 +174,47 @@ test('one bad bridge entry does not block valid changes or explicit removals', (
   const after = JSON.parse(fs.readFileSync(mcpFile, 'utf8'));
   assert.equal(after.servers['magpie-deeptutor-ok'], undefined);
   assert.equal(after.servers['magpie-deeptutor-broken'].url, 'https://old.test');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('diagnoseMcpRegistry flags dead --runtime PID files, missing commands and SSRF-blocked loopback URLs', () => {
+  const dir = tempDir();
+  const runtimeFile = path.join(dir, 'mcpRuntime9999.json');
+  fs.writeFileSync(runtimeFile, JSON.stringify({ pid: 999999, url: 'http://127.0.0.1:10588/mcp', token: 'tok' }));
+  const mcpFile = path.join(dir, 'mcp.json');
+  fs.writeFileSync(mcpFile, JSON.stringify({
+    servers: {
+      ephemeral: {
+        type: 'stdio',
+        command: process.execPath,
+        args: ['stdio.js', '--runtime', runtimeFile],
+        enabled: true,
+      },
+      missingBin: {
+        type: 'stdio',
+        command: path.join(dir, 'does-not-exist-bin'),
+        args: [],
+        enabled: true,
+      },
+      localHttp: {
+        type: 'streamableHttp',
+        url: 'http://127.0.0.1:3425/mcp/magpie/tools/demo',
+        allow_private_network: false,
+        enabled: true,
+      },
+      disabledBroken: {
+        type: 'stdio',
+        command: path.join(dir, 'also-missing'),
+        enabled: false,
+      },
+    },
+  }));
+  const diag = diagnoseMcpRegistry(mcpFile, { checkPid: () => false });
+  assert.equal(diag.ok, false);
+  assert.deepEqual(diag.issues.map((i) => i.code), [
+    'dead-runtime-pid',
+    'missing-command',
+    'private-network-blocked',
+  ]);
   fs.rmSync(dir, { recursive: true, force: true });
 });

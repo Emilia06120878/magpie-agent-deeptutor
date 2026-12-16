@@ -63,13 +63,13 @@ function resolveLlm(catalog) {
   return { base_url: profile.base_url, api_key: profile.api_key, api_format: profile.api_format, model: model.model };
 }
 
-const gateway = { url: 'http://127.0.0.1:3425', v1: 'http://127.0.0.1:3425/v1', key: 'magpie-deeptutor' };
+const gateway = { url: 'http://127.0.0.1:3425', v1: 'http://127.0.0.1:3425/v1', key: 'magpie-deeptutor-plus' };
 const model = { id: 'group/acme-reasoning-pro', name: 'Acme Reasoning Pro' };
 
 console.log('agent declaration');
 test('id/name are set; detection is by the home link, not a PATH binary', () => {
-  assert.equal(agent.id, 'deeptutor');
-  assert.equal(agent.name, 'DeepTutor');
+  assert.equal(agent.id, 'deeptutor-plus');
+  assert.equal(agent.name, 'DeepTutor+');
   assert.equal(agent.bin, undefined);
   assert.equal(agent.dir, '~/.config/magpie/deeptutor-home');
 });
@@ -90,15 +90,21 @@ test('icon is an inline data: URL Magpie can render without network', () => {
   // keep the module readable, large enough to stay sharp on a 2x display.
   assert.ok(agent.icon.length < 32768, 'icon should stay under 32 KB');
 });
-test('id is a legal Magpie agent id and does not shadow a built-in', () => {
+test('id is a legal Magpie agent id and does not shadow any built-in (including built-in deeptutor)', () => {
   assert.match(agent.id, /^[a-z0-9._-]+$/);
-  for (const builtin of ['codex', 'claude', 'gemini', 'opencode', 'pi', 'cursor', 'aider']) {
+  for (const builtin of ['codex', 'claude', 'gemini', 'opencode', 'pi', 'cursor', 'aider', 'deeptutor', 'open-deeptutor', 'deep-tutor']) {
     assert.notEqual(agent.id, builtin);
   }
 });
 test('library declares a Claude-format MCP bridge', () => {
   assert.equal(agent.library.mcp, '~/.config/magpie/deeptutor-mcp-bridge.json');
   assert.equal(agent.library.mcpFormat, 'claude');
+});
+test('settings exposes all 14 auxiliary model roles within Magpie limits', () => {
+  assert.equal(agent.settings.length, 14);
+  assert.ok(agent.settings.some((s) => s.key === 'session_title' && s.advanced === false));
+  assert.ok(agent.settings.some((s) => s.key === 'chat_starters' && s.advanced === false));
+  assert.ok(agent.settings.some((s) => s.key === 'image_description' && s.advanced === true));
 });
 
 console.log('\nconnect() output');
@@ -115,7 +121,7 @@ test('profile is a single openai_chat route to the gateway', () => {
   assert.equal(profile.id, 'llm-profile-magpie');
   assert.equal(profile.binding, 'custom');
   assert.equal(profile.base_url, 'http://127.0.0.1:3425');
-  assert.equal(profile.api_key, 'magpie-deeptutor');
+  assert.equal(profile.api_key, 'magpie-deeptutor-plus');
   assert.equal(profile.api_format, 'openai_chat');
   assert.equal(profile.wire_api, 'chat_completions');
   assert.equal(profile.models.length, 1);
@@ -143,7 +149,7 @@ test('after connect(), DeepTutor resolves the magpie route', () => {
   const resolved = resolveLlm(catalog);
   assert.deepEqual(resolved, {
     base_url: 'http://127.0.0.1:3425',
-    api_key: 'magpie-deeptutor',
+    api_key: 'magpie-deeptutor-plus',
     api_format: 'openai_chat',
     model: model.id,
   });
@@ -266,6 +272,18 @@ test('a three-model profile still resolves to the picked route in DeepTutor', ()
   const resolved = resolveLlm(catalog);
   assert.equal(resolved.model, many[1].id);
   assert.equal(catalog.services.llm.profiles[0].models.length, 3);
+});
+test('vision and reasoning capabilities + valid efforts are mapped onto DeepTutor model entries', () => {
+  const rich = [
+    { id: 'group/acme-vision', name: 'Acme Vision', context: 128000, images: true },
+    { id: 'group/acme-reason', name: 'Acme Reason', context: 256000, efforts: ['low', 'medium', 'high', 'bogus'] },
+  ];
+  const patch = connect({ gateway, model: rich[0], models: rich });
+  const entries = patch['services.llm.profiles'][0].models;
+  assert.deepEqual(entries[0].capabilities, { vision: true });
+  assert.equal(entries[0].codex_supported_reasoning_levels, undefined);
+  assert.deepEqual(entries[1].capabilities, { reasoning: true });
+  assert.deepEqual(entries[1].codex_supported_reasoning_levels, ['low', 'medium', 'high']);
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

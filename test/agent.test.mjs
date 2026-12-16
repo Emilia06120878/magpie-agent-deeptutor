@@ -28,12 +28,22 @@ test('package.json declares magpie.icon for the Discover card, the same image as
   assert.equal(pkg.magpie.icon, agent.icon);
 });
 
-test('agent descriptor declares a Claude-format MCP bridge', () => {
-  assert.equal(agent.id, 'deeptutor');
+test('agent descriptor declares DeepTutor+ with Claude-format MCP bridge and 14 expandable settings', () => {
+  assert.equal(agent.id, 'deeptutor-plus');
+  assert.equal(agent.name, 'DeepTutor+');
   assert.equal(agent.library.mcpFormat, 'claude');
   assert.match(agent.library.mcp, /deeptutor-mcp-bridge\.json$/);
   assert.equal(agent.config, '~/.config/magpie/deeptutor-home/data/user/settings/model_catalog.json');
   assert.equal(agent.model, 'services.llm.active_model_id');
+  assert.equal(Array.isArray(agent.settings), true);
+  assert.equal(agent.settings.length, 14);
+  assert.ok(agent.settings.length <= 24, 'Magpie allows at most 24 agent.settings entries');
+  for (const s of agent.settings) {
+    assert.match(s.key, /^[a-z0-9._-]+$/);
+    assert.equal(s.type, 'text');
+    assert.equal(s.default, '');
+    assert.match(s.path, /^magpie_deeptutor\.roles\./);
+  }
 });
 
 test('bridge paths and explicit-home expansion stay user-relative', () => {
@@ -49,7 +59,10 @@ test('desktop data folder per platform', () => {
     path.join('/Users/a', 'Library', 'Application Support', 'Open DeepTutor', 'workspace'));
   assert.equal(desktopHome({ LOCALAPPDATA: 'C:/Users/a/AppData/Local' }, 'win32'),
     path.join('C:/Users/a/AppData/Local', 'Open DeepTutor', 'workspace'));
-  assert.equal(desktopHome({ HOME: '/home/a' }, 'linux'), '');
+  assert.equal(desktopHome({ HOME: '/home/a' }, 'linux'),
+    path.join('/home/a', '.config', 'Open DeepTutor', 'workspace'));
+  assert.equal(desktopHome({ HOME: '/home/a', XDG_CONFIG_HOME: '/srv/xdg' }, 'linux'),
+    path.join('/srv/xdg', 'Open DeepTutor', 'workspace'));
 });
 
 function sandbox() {

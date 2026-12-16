@@ -24,6 +24,7 @@ folder. Its workspace is derived from the operating system and current user:
 
 - Windows: `%LOCALAPPDATA%\Open DeepTutor\workspace`
 - macOS: `~/Library/Application Support/Open DeepTutor/workspace`
+- Linux: `${XDG_CONFIG_HOME:-~/.config}/Open DeepTutor/workspace`
 
 The plugin host discovers these locations and points the fixed
 `~/.config/magpie/deeptutor-home` link at the real workspace. Direct
@@ -138,17 +139,30 @@ So `setup.json` is a *bootstrap* file. Once DeepTutor has run, the catalog is th
 
 ## What this means for the plugin
 
-The plugin writes exactly three key paths in `model_catalog.json`:
+The plugin (`agent.id = "deeptutor-plus"`, avoiding collision with Magpie's
+built-in single-model `deeptutor` agent) writes three LLM key paths in
+`model_catalog.json`:
 
 ```
-services.llm.profiles            -> [ one "Magpie" profile with the selected model ]
+services.llm.profiles            -> [ one "Magpie" profile with EVERY Magpie model + capabilities ]
 services.llm.active_profile_id   -> "llm-profile-magpie"
-services.llm.active_model_id     -> <magpie model id>
+services.llm.active_model_id     -> <picked magpie model id>
 ```
 
 and declares `model: "services.llm.active_model_id"` so Magpie's own model picker stays in
 sync with the same key. On disconnect Magpie restores the previous `profiles` array and the
 previous active ids by value — the user's own profiles come back.
+
+### Task & auxiliary models (DeepTutor ≥ 1.7.7)
+
+DeepTutor stores its 14 background / auxiliary model slots across four settings files:
+
+- `model_catalog.json` → `services.task`: global default (`mode: "reference"`, `selection: { profile_id, model_id }`) plus 10 per-task overrides under `services.task.overrides` (`session_title`, `chat_starters`, `chat_ask_hint`, `mastery_goal_name`, `mastery_ask_hint`, `reading_ask_hint`, `reading_vocabulary`, `reading_translation`, `reading_guidance`, `reading_quiz`).
+- `document_parsing.json` → `image_description_model`: `{ profile_id, model_id }` (or `null`).
+- `query_rewrite.json` → `model`: model id string (or `""`).
+- `lightrag.json` → `llm_profile_id`, `llm_model_id`.
+
+The plugin exposes all 14 slots via `agent.settings` (persisted under `magpie_deeptutor.roles.*` in `model_catalog.json`) and via its Agents page panel / sidebar page (`plugins.json` options). `index.mjs` watches both and materializes changes into the four files above while preserving non-Magpie user profiles.
 
 `setup.json` is deliberately left untouched: it is an input file, and rewriting it would
 only create a second, stale copy of the truth.

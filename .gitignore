@@ -11,3 +11,6 @@ test/.tmp/
 
 # empty runtime log tree some DeepTutor commands make in the package folder
 /data/
+
+# runtime-generated UI model snapshot (contains local workspace & live model list)
+ui/catalog-data.js

@@ -1,234 +1,197 @@
-[English](README.en.md) | [简体中文](README.md)
+<div align="center">
 
-# DeepTutor · Magpie Agent
+# DeepTutor+ · Magpie Agent Plugin
 
-Lets DeepTutor use every model and routing group configured in Magpie, and syncs MCP servers assigned to DeepTutor in Magpie's Library. Magpie's Agent page does not know DeepTutor by default; once this plugin is installed it appears in the list.
-Supports the **Open DeepTutor desktop app** (macOS / Windows) and the **CLI** (Windows / macOS / Linux), target **DeepTutor ≥ 1.7.0**.
+**Sync Every Magpie Model at Once · Configure All 14 Task & Auxiliary Models in Magpie · Library MCP Bridge**
 
----
+[![DeepTutor](https://img.shields.io/badge/DeepTutor-%E2%89%A5%201.7.0-4f46e5?style=flat-square)](https://github.com/HKUDS/DeepTutor)
+[![Magpie](https://img.shields.io/badge/Magpie-Agent%20Plugin-111827?style=flat-square)](https://usemagpie.ai)
+[![Platforms](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-0ea5e9?style=flat-square)](#cross-platform-workspace-discovery)
+[![License](https://img.shields.io/badge/License-MIT-16a34a?style=flat-square)](LICENSE)
 
-## Features
+[简体中文](README.md) · **English** · [Changelog](CHANGELOG.md) · [Config Architecture](docs/deeptutor-config.md) · [MCP Bridge](docs/deeptutor-mcp.md)
 
-- **Every model in one write**: the models and routing groups configured in Magpie are written into DeepTutor in a single pass, and are switched afterwards from DeepTutor's own model list without returning to Magpie.
-- **The same configuration DeepTutor reads**: writes `model_catalog.json`, the file DeepTutor resolves its LLM route from. DeepTutor's source and startup are untouched.
-- **Restored on disconnect**: original values are backed up per key, and disconnecting or uninstalling restores the configuration as it was before, leaving existing profiles intact.
-- **Library MCP servers**: assign MCP servers to DeepTutor in Magpie's Library; the plugin translates them into DeepTutor's `mcp.json` without overwriting servers you added yourself.
-- **Nothing else touched**: model sync leaves `embedding`, `search` and `setup.json` alone; MCP sync writes only `servers` in `mcp.json`.
-- **Open DeepTutor desktop app**: no `DEEPTUTOR_HOME` required. On load the plugin links `~/.config/magpie/deeptutor-home` to the desktop data folder (or `$DEEPTUTOR_HOME` for the CLI). Magpie detects and writes the real `model_catalog.json` through that link; disconnect restore stays Magpie's own. Direct installation persists no user environment and needs no Magpie restart just for detection.
-- **Cross-platform**: one set of paths and commands across Windows, macOS and Linux.
+</div>
 
 ---
 
-### Installation
+## Why DeepTutor+?
 
-One command, from a terminal:
+Recent releases of Magpie ship a built-in `deeptutor` agent that writes only **one** selected model (`llm-model-magpie`) into DeepTutor. That prevents switching between your other Magpie models inside DeepTutor and leaves per-task model overrides dangling.
+
+**`DeepTutor+` (agent ID: `deeptutor-plus`)** registers cleanly alongside Magpie's built-in agents without ID collision and delivers the complete DeepTutor experience:
+
+| Capability | Magpie built-in `deeptutor` | **DeepTutor+ (`deeptutor-plus`)** |
+| :--- | :---: | :---: |
+| Write every Magpie model & routing group so you can switch inside DeepTutor | Single model only | **Full catalog** (picked model = default) |
+| Map `context_window`, `capabilities.vision`, and `capabilities.reasoning` | No | **Automatic** |
+| Configure all 14 task & auxiliary models directly in Magpie | No | **Expandable row + Agents dropdown panel** |
+| Library MCP sync with loopback SSRF allowlist & health checks | Basic | **Full translation + diagnostics** |
+| Clean restore on disconnect (`embedding`, `search`, `setup.json` untouched) | Yes | **Yes** |
+
+---
+
+## Highlights
+
+- **Entire Magpie Catalog in One Click**: Every model and routing group Magpie exposes is written into DeepTutor's live `model_catalog.json` under the `Magpie` profile, with your picked model set as active default.
+- **Capability-Aware Entries**: Carries positive integer `context_window`, `capabilities.vision`, `capabilities.reasoning`, and supported reasoning effort levels so DeepTutor's vision picker and reasoning controls work automatically.
+- **All 14 Auxiliary & Task Models Managed Inside Magpie**:
+  - **Expandable Agent Row (`agent.settings`)**: Expand **DeepTutor+** on Magpie's Agents page (or use `magpie deeptutor-plus <key> <model>`) to configure core chat tasks right inline, with Mastery, Reading, Parsing and RAG models tucked under Advanced.
+  - **Native-Themed Dropdown Panel & Sidebar Page**: Embedded directly at the bottom of Magpie's Agents page and in the Plugins sidebar with real model dropdowns, vision/reasoning badges, one-click batch-fill for all 11 task models, and one-click reset.
+- **Library MCP Bridge + Diagnostics**: Translates Magpie Library HTTP, SSE, and stdio MCP servers into DeepTutor's `mcp.json` under the `magpie-deeptutor-` prefix, auto-enables `allow_private_network: true` for loopback HTTP/SSE servers, and preserves all user-owned servers.
+- **Zero-Env Desktop Auto-Discovery**: Automatically finds Open DeepTutor on Windows, macOS, and Linux via `~/.config/magpie/deeptutor-home`, while honoring an explicit `DEEPTUTOR_HOME` for CLI or custom workspaces.
+
+---
+
+## Quick Start
+
+### 1. Prerequisites
+
+- **Magpie** installed and serving its local gateway (`http://127.0.0.1:3425`).
+- **DeepTutor ≥ 1.7.0** (Open DeepTutor desktop launched at least once, or an initialized CLI workspace).
+
+### 2. Install
+
+**Option A — Add directly in Magpie (recommended)**
+
+Open Magpie → **Plugins** → add:
+
+```text
+github:Emilia06120878/magpie-agent-deeptutor
+```
+
+Or via CLI:
+
+```bash
+magpie plugin add github:Emilia06120878/magpie-agent-deeptutor
+```
+
+**Option B — One-line installer**
+
+```powershell
+# Windows (PowerShell)
+powershell -c "irm https://raw.githubusercontent.com/Emilia06120878/magpie-agent-deeptutor/main/install.ps1 | iex"
+```
 
 ```bash
 # macOS / Linux
 curl -fsSL https://raw.githubusercontent.com/Emilia06120878/magpie-agent-deeptutor/main/install.sh | sh
 ```
 
-```powershell
-# Windows
-powershell -c "irm https://raw.githubusercontent.com/Emilia06120878/magpie-agent-deeptutor/main/install.ps1 | iex"
-```
+### 3. Connect DeepTutor+
 
-Or add the repository from Magpie → **Plugins**:
+> **Important**: If Magpie's built-in `DeepTutor` agent was previously connected, disconnect it first (`magpie deeptutor disconnect`) so its single-model profile does not overwrite the full catalog.
 
-```text
-github:Emilia06120878/magpie-agent-deeptutor
-```
-
-Or with the Magpie CLI: `magpie plugin add github:Emilia06120878/magpie-agent-deeptutor`
-
-A standard desktop installation needs only the direct add above. For a custom CLI workspace, the repository scripts provide explicit overrides and a check-only mode:
-
-```powershell
-# Windows: -Workspace is optional; probe only, with no install or env write
-.\install.ps1 -Workspace "<workspace>" -CheckOnly
-```
-
-```sh
-# macOS / Linux: probe only, with no install or env write
-MAGPIE_DEEPTUTOR_HOME="<workspace>" CHECK_ONLY=1 ./install.sh
-```
-
-Alternatively run `node tools/doctor.mjs --home "<workspace>"`. An existing explicit `DEEPTUTOR_HOME` always wins over desktop auto-discovery.
-
-The installer persists `DEEPTUTOR_HOME` only for an explicit legacy CLI/custom workspace, where Magpie must restart to inherit it. For the standard desktop workspace it uses only the fixed link: no user environment write and no discovery-related restart.
+1. Disconnect built-in `DeepTutor` on the Agents page (or run `magpie deeptutor disconnect`).
+2. Under **DeepTutor+**, pick your default main chat model — every Magpie model is synced at once.
+3. Configure any of the 14 task/auxiliary models using either the **DeepTutor+ Task Models** dropdown panel on the Agents page, the **DeepTutor+** sidebar page, or the expanded **DeepTutor+** row.
+4. Assign Library MCP servers to **DeepTutor+** if desired.
+5. Start a new chat in DeepTutor (restart Open DeepTutor after changing MCP servers).
 
 ---
 
-## Install and first run
+## All 14 Task & Auxiliary Models
 
-### Prerequisites
+| Group | Key | Purpose | DeepTutor Target | Row Visibility |
+| :--- | :--- | :--- | :--- | :---: |
+| **Chat** | `task_default` | Global default fast task model | `model_catalog.json` → `services.task` | Always visible |
+| **Chat** | `session_title` | Automatic session title generation | `model_catalog.json` → `overrides.session_title` | Always visible |
+| **Chat** | `chat_starters` | Session suggestions & starter prompts | `model_catalog.json` → `overrides.chat_starters` | Always visible |
+| **Chat** | `chat_ask_hint` | Inline follow-up hints in chat | `model_catalog.json` → `overrides.chat_ask_hint` | Always visible |
+| **Mastery** | `mastery_goal_name` | Learning mastery goal naming | `model_catalog.json` → `overrides.mastery_goal_name` | Advanced |
+| **Mastery** | `mastery_ask_hint` | Inline hints in mastery view | `model_catalog.json` → `overrides.mastery_ask_hint` | Advanced |
+| **Reading** | `reading_ask_hint` | Highlighted passage Q&A hints | `model_catalog.json` → `overrides.reading_ask_hint` | Advanced |
+| **Reading** | `reading_vocabulary` | Term & vocabulary explanations | `model_catalog.json` → `overrides.reading_vocabulary` | Advanced |
+| **Reading** | `reading_translation` | Highlighted passage translation | `model_catalog.json` → `overrides.reading_translation` | Advanced |
+| **Reading** | `reading_guidance` | Guided reading notes | `model_catalog.json` → `overrides.reading_guidance` | Advanced |
+| **Reading** | `reading_quiz` | Reading comprehension quizzes | `model_catalog.json` → `overrides.reading_quiz` | Advanced |
+| **Parsing** | `image_description` | Vision model for figure captioning | `document_parsing.json` → `image_description_model` | Advanced |
+| **RAG** | `query_rewrite` | Retrieval query rewriting | `query_rewrite.json` → `model` | Advanced |
+| **RAG** | `lightrag_llm` | Dedicated LightRAG default LLM | `lightrag.json` → `llm_profile_id / llm_model_id` | Advanced |
 
-- **Magpie** installed, with the gateway answering on `127.0.0.1:3425`.
-- **DeepTutor 1.7.0 or newer**, either:
-  - **Open DeepTutor desktop app** (macOS / Windows): open it once and the plugin finds `~/Library/Application Support/Open DeepTutor/workspace` (Windows: `%LOCALAPPDATA%\Open DeepTutor\workspace`). No environment variable needed.
-  - **CLI install**: `DEEPTUTOR_HOME` pointing at its runtime directory, set in **Magpie's process environment** (exporting it in a terminal is not inherited). When set, it wins over the desktop app.
-- On load the plugin links `~/.config/magpie/deeptutor-home` to that directory; Magpie detects and writes DeepTutor through the link.
-- At least one model or routing group configured in Magpie, plus at least one MCP server in the Library if you want MCP tools.
-
-### Steps
-
-1. **Run the preflight check**: `node tools/doctor.mjs`. It discovers the DeepTutor directory, validates the version and the catalog, and shows the directory it found and the link's state.
-2. **Install the plugin**: run the one-line installer above, or `magpie plugin add github:Emilia06120878/magpie-agent-deeptutor`. Then `magpie ls` should list DeepTutor.
-3. **Select a model in Magpie**: Agents page → **DeepTutor** → model.
-4. **Switch models in DeepTutor**: open DeepTutor's own settings; the `Magpie` profile already lists every model.
-5. **Assign MCP servers**: Magpie → Library → MCP, and assign the servers you need to **DeepTutor**; the plugin syncs them into DeepTutor's MCP registry.
-
-> DeepTutor resolves its model route when a chat starts, so a new chat is enough. Restart Open DeepTutor for the desktop app, or `deeptutor serve` for a long-lived CLI process. MCP connections reload at startup or when settings are saved. The plugin neither starts nor stops that service.
-
----
-
-## Commands
-
-| Action | Command |
-| :--- | :--- |
-| **Preflight check** | `node tools/doctor.mjs` |
-| **Install the plugin** | `curl -fsSL https://raw.githubusercontent.com/Emilia06120878/magpie-agent-deeptutor/main/install.sh \| sh` |
-| **Install without the script** | `magpie plugin add github:Emilia06120878/magpie-agent-deeptutor` |
-| **List detected agents** | `magpie ls` |
-| **Show DeepTutor's takeover state** | `magpie deeptutor` |
-| **Disconnect and restore the config** | `magpie deeptutor default` |
-| **Remove the plugin** | `magpie plugin rm magpie-agent-deeptutor` |
-| **Run the unit tests** | `npm test` |
+> Leaving any role empty cleanly removes its Magpie override and falls back to the global task or main chat model without touching non-Magpie user profiles.
 
 ---
 
 ## Architecture
 
 ```text
-index.mjs on load
-    │  $DEEPTUTOR_HOME, else Open DeepTutor's data folder
-    ▼
-~/.config/magpie/deeptutor-home  →  the real workspace
-
-Magpie Agent page
-    │  model selected
-    ▼
-Magpie agent plugin deeptutor.agent.mjs
-    │  receives the gateway and the model list
-    ▼
-writes three key paths (Magpie follows the link to the real file)
-    ~/.config/magpie/deeptutor-home/data/user/settings/model_catalog.json
-      services.llm.profiles[]          ← every model Magpie provides
-      services.llm.active_profile_id   ← llm-profile-magpie
-      services.llm.active_model_id     ← the model selected in Magpie
-    │
-    ▼
-DeepTutor starts a chat
-    │  active_profile_id → profile → active_model_id
-    ▼
-local Magpie gateway http://127.0.0.1:3425
-    ▼
-model provider
-```
-
-### Library MCP servers
-
-Magpie has no native `mcpFormat` for DeepTutor's `servers` object, so the plugin uses the same bridge pattern as the Toonflow plugin:
-
-```text
-Magpie Library assignment
-  → ~/.config/magpie/deeptutor-mcp-bridge.json (claude / mcpServers)
-  → index.mjs watches the bridge and translates it
-  → <DeepTutor home>/data/user/settings/mcp.json (DeepTutor / servers)
-```
-
-Synced entries carry the `magpie-deeptutor-` prefix. The plugin replaces or removes only entries with that prefix; manually added servers and DeepTutor-owned fields such as timeouts and tool allowlists are preserved. HTTP becomes `streamableHttp`, SSE stays `sse`, and command servers become `stdio`. See [docs/deeptutor-mcp.md](docs/deeptutor-mcp.md).
-
-The resulting `services.llm` structure (abridged):
-
-```json
-{
-  "services": {
-    "llm": {
-      "profiles": [
-        {
-          "id": "llm-profile-magpie",
-          "name": "Magpie",
-          "binding": "custom",
-          "base_url": "http://127.0.0.1:3425",
-          "api_key": "magpie-deeptutor",
-          "api_format": "openai_chat",
-          "models": [
-            { "id": "group/acme-chat", "model": "group/acme-chat", "context_window": 128000 },
-            { "id": "group/acme-reasoning-pro", "model": "group/acme-reasoning-pro", "context_window": 1048576 }
-          ]
-        }
-      ],
-      "active_profile_id": "llm-profile-magpie",
-      "active_model_id": "group/acme-chat"
-    }
-  }
-}
+Magpie Agents Page (DeepTutor+)
+  ├── Default Model ──▶ deeptutor.agent.mjs (moejs)
+  │                       └── Writes full catalog to model_catalog.json → services.llm.profiles[0]
+  │                           (context_window, capabilities.vision, reasoning efforts)
+  │
+  ├── Expanded Row / Agents Panel / Sidebar Page
+  │                       └── Updates magpie_deeptutor.roles or plugins.json options
+  │                             └── index.mjs (Bun host directory watcher)
+  │                                   ├── Syncs services.task + 10 task overrides
+  │                                   ├── Syncs document_parsing.json, query_rewrite.json, lightrag.json
+  │                                   └── Refreshes ui/catalog-data.js (zero-network CSP-safe snapshot)
+  │
+  └── Library → MCP
+                          └── ~/.config/magpie/deeptutor-mcp-bridge.json (Claude format)
+                                └── index.mjs translates into mcp.json (keeps user servers + loopback SSRF allow)
 ```
 
 ---
 
-## Notes
+## Cross-Platform Workspace Discovery
 
-- When DeepTutor is not found (no `DEEPTUTOR_HOME`, desktop app never run) no link is made: the Agents page shows it as not detected and no DeepTutor configuration is created or modified. A stale link is removed without touching its former target.
-- The plugin unlinks only the symbolic link or Windows junction itself, never the target recursively. If `~/.config/magpie/deeptutor-home` is a real folder it is left alone.
-- DeepTutor 1.7.0 or newer is required. On older versions the agent appears in the list but cannot be taken over, and `tools/doctor.mjs` reports the reason.
-- A model switch takes effect on the next chat; restart Open DeepTutor on the desktop app, or `deeptutor serve` for a long-lived CLI process.
-- DeepTutor does not watch `mcp.json`. After Library MCP assignments change, restart the desktop app or `deeptutor serve` to refresh live MCP connections.
+1. Explicit `DEEPTUTOR_HOME` environment variable (CLI or custom layouts).
+2. Standard Open DeepTutor desktop workspace (once `model_catalog.json` exists):
+   - **Windows**: `%LOCALAPPDATA%\Open DeepTutor\workspace`
+   - **macOS**: `~/Library/Application Support/Open DeepTutor/workspace`
+   - **Linux**: `${XDG_CONFIG_HOME:-~/.config}/Open DeepTutor/workspace`
+
+---
+
+## Command Reference
+
+| Action | Command |
+| :--- | :--- |
+| Run full health & preflight check | `node tools/doctor.mjs` (or `--json`) |
+| Disconnect Magpie built-in single-model `deeptutor` | `magpie deeptutor disconnect` |
+| Connect **DeepTutor+** with a default model | `magpie deeptutor-plus group/acme-chat` |
+| Set a task/auxiliary model from CLI | `magpie deeptutor-plus session_title group/acme-fast` |
+| Inspect **DeepTutor+** state | `magpie deeptutor-plus` |
+| Disconnect **DeepTutor+** and restore previous config | `magpie deeptutor-plus disconnect` |
+| Run the test suite | `npm test` |
 
 ---
 
 ## Troubleshooting
 
-### `Invalid port: ':1]'` on a chat
+<details>
+<summary><b>DeepTutor only shows 1 model instead of all Magpie models</b></summary>
 
-This is an environment issue, not a plugin one. When `NO_PROXY` contains both `::1` and `[::1]`, httpx expands `[::1]` into `all://*[::1]`, fails to parse it, and DeepTutor raises the error while building the model connection:
+Run `node tools/doctor.mjs`. If it reports `Magpie's built-in single-model "deeptutor" agent is currently active`, disconnect the built-in agent (`magpie deeptutor disconnect`) and connect **DeepTutor+** (`deeptutor-plus`) instead.
 
-```
-httpx.InvalidURL: Invalid port: ':1]'
-```
+</details>
 
-Drop `[::1]` from `NO_PROXY` and keep `::1`:
+<details>
+<summary><b><code>MCP server '...' failed to connect: McpError: Connection closed</code> (e.g. <code>toonflow</code>)</b></summary>
+
+Desktop apps that register an ephemeral stdio bridge (`--runtime .../mcpRuntimeXXXX.json`) check whether their host process PID is alive on startup. When that app is closed, the stdio bridge exits immediately and DeepTutor logs `Connection closed`. Run `node tools/doctor.mjs` to pinpoint stale `--runtime` entries, then disable/remove them in DeepTutor's MCP settings or start the host app.
+
+</details>
+
+<details>
+<summary><b>Localhost HTTP MCP server fails under SSRF protection</b></summary>
+
+DeepTutor 1.7.x blocks loopback HTTP MCP endpoints unless `allow_private_network: true` is set. DeepTutor+ automatically enables `allow_private_network: true` for loopback HTTP/SSE entries synced from Magpie's Library. Restart DeepTutor to reload `mcp.json`.
+
+</details>
+
+<details>
+<summary><b><code>httpx.InvalidURL: Invalid port: ':1]'</code> during chat</b></summary>
+
+Remove bracketed `[::1]` from your `NO_PROXY` environment variable and keep bare `::1`:
 
 ```text
 NO_PROXY=192.0.2.10,198.51.100.1,.local,localhost,127.0.0.1,::1
 ```
 
-### DeepTutor does not appear in Magpie
-
-Open the desktop app once so `model_catalog.json` exists, or set `DEEPTUTOR_HOME` on Magpie's process. Then refresh the Agents page (or wait up to about 30 seconds). `node tools/doctor.mjs` prints the home it found and the link.
-
-### A model switch does not take effect
-
-DeepTutor resolves its model route when a chat starts. A new chat is enough; restart Open DeepTutor on the desktop app, or `deeptutor serve` for a long-lived CLI process.
-
-### The model list is empty after takeover
-
-No usable model is configured in Magpie yet. Add an account or a model in Magpie, then select a model again.
-
-### MCP servers were assigned, but DeepTutor shows no new tools
-
-Run `node tools/doctor.mjs --json` and check the bridge and `mcp.json` counts, and confirm the DeepTutor home and link it reports. DeepTutor does not watch the file; restart `deeptutor serve`, or save once in DeepTutor's MCP settings to trigger a reload.
-
----
-
-## Repository layout
-
-```text
-index.mjs                     Bun plugin host: home link plus MCP sync
-deeptutor.agent.mjs           moejs Agent descriptor and connect()
-lib/constants.mjs             config paths, home link and atomic JSON writes
-lib/home-paths.mjs            single source for desktop and catalog paths
-lib/mcp-bridge.mjs            claude mcpServers → DeepTutor servers translation
-package.json                  package metadata and the Magpie declaration
-install.sh / install.ps1      one-line installer (macOS/Linux · Windows)
-tools/doctor.mjs              preflight: discovery, version, model and MCP checks
-test/                         Agent, bridge and plugin-host tests
-test/fixtures/                sample configuration files
-docs/agent-plugin-contract.md the Magpie agent plugin contract
-docs/deeptutor-config.md      where DeepTutor keeps its model configuration
-docs/deeptutor-mcp.md         DeepTutor's MCP registry and bridge format
-```
+</details>
 
 ---
 
