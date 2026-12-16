@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
   applyRolesToDeepTutor,
   buildUiSnapshot,
+  findPluginEntry,
   inspectMagpieCatalog,
   readEffectiveRoles,
   syncAuxiliaryRoles,
@@ -276,4 +277,68 @@ test('buildUiSnapshot exposes models, capabilities and effective roles', (t) => 
   assert.equal(snap.modelCount, 4);
   assert.equal(snap.models.find((m) => m.id === 'group/acme-vision').vision, true);
   assert.equal(snap.models.find((m) => m.id === 'group/acme-reason').reasoning, true);
+});
+
+test('findPluginEntry prefers an enabled plugin entry over a disabled duplicate', () => {
+  const chosen = findPluginEntry({
+    plugins: [
+      { spec: 'github:Emilia06120878/magpie-agent-deeptutor', off: true, options: { updatedAt: 1 } },
+      { spec: 'C:\\dev\\magpie-agent-deeptutor', options: { updatedAt: 2 } },
+    ],
+  });
+  assert.equal(chosen.options.updatedAt, 2);
+});
+
+test('syncAuxiliaryRoles auto-heals obsolete llm-model-magpie placeholder task overrides once DeepTutor+ connects', (t) => {
+  const ws = makeWorkspace();
+  t.after(() => fs.rmSync(ws.root, { recursive: true, force: true }));
+
+  const catalog = JSON.parse(fs.readFileSync(ws.files.catalogFile, 'utf8'));
+  catalog.magpie_deeptutor = {
+    roles: {
+      task_default: 'llm-model-magpie',
+      session_title: 'llm-model-magpie',
+      chat_starters: 'group/acme-fast',
+    },
+  };
+  catalog.services.task = {
+    mode: 'reference',
+    selection: { profile_id: PROFILE_ID, model_id: 'llm-model-magpie' },
+    overrides: {
+      session_title: { mode: 'reference', selection: { profile_id: PROFILE_ID, model_id: 'llm-model-magpie' } },
+      chat_starters: { mode: 'reference', selection: { profile_id: PROFILE_ID, model_id: 'group/acme-fast' } },
+    },
+  };
+  fs.writeFileSync(ws.files.catalogFile, JSON.stringify(catalog, null, 2));
+
+  const res = syncAuxiliaryRoles({
+    env: ws.env,
+    pluginsFile: ws.pluginsFile,
+    stateFile: ws.stateFile,
+    snapshotFile: ws.snapshotFile,
+  });
+  assert.equal(res.ok, true);
+  const effective = readEffectiveRoles(ws.files);
+  assert.equal(effective.task_default, '');
+  assert.equal(effective.session_title, '');
+  assert.equal(effective.chat_starters, 'group/acme-fast');
+  assert.equal(res.snapshot.brokenTaskOverrides.length, 0);
+
+  // Also test pure auto-heal when only services.task holds llm-model-magpie.
+  const catalog2 = JSON.parse(fs.readFileSync(ws.files.catalogFile, 'utf8'));
+  catalog2.services.task.overrides.session_title = {
+    mode: 'reference',
+    selection: { profile_id: PROFILE_ID, model_id: 'llm-model-magpie' },
+  };
+  fs.writeFileSync(ws.files.catalogFile, JSON.stringify(catalog2, null, 2));
+  const res2 = syncAuxiliaryRoles({
+    env: ws.env,
+    pluginsFile: ws.pluginsFile,
+    stateFile: ws.stateFile,
+    snapshotFile: ws.snapshotFile,
+  });
+  assert.equal(res2.ok, true);
+  assert.equal(res2.source, 'auto-heal');
+  assert.equal(readEffectiveRoles(ws.files).session_title, '');
+  assert.equal(res2.snapshot.brokenTaskOverrides.length, 0);
 });

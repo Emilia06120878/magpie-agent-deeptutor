@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.2 — 2026-12-16
+
+**Live synchronization between Agents panel & Sidebar page + auto-heal stale built-in overrides**
+
+- Added zero-network live snapshot reloading (`catalog-data.js?t=...`) in `ui/app.js` on init, window focus, visibility changes, a 2.5s visible poll, `BroadcastChannel` cross-iframe updates, and a manual **Refresh** button — fixing stale "Not connected / Built-in conflict" UI state when Magpie keeps the Agents bottom panel iframe mounted across agent switches.
+- Prevented saving Magpie's obsolete built-in placeholder (`llm-model-magpie`) into task overrides when `builtinConflict` is active, and added a one-click broken-override cleanup banner.
+- Added automatic self-healing in `lib/role-sync.mjs` to clear leftover `llm-model-magpie` task overrides once `DeepTutor+` connects with the full model catalog.
+- Fixed `findPluginEntry()` to prefer an active plugin entry over a disabled (`off: true`) duplicate in `plugins.json`.
+
 ## 0.5.1 — 2026-12-16
 
 **Magpie Embedding routing & explicit vision capability sync**

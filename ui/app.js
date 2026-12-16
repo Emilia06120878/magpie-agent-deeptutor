@@ -33,6 +33,11 @@
       saving: 'Saving…',
       saved: 'Saved — synced to DeepTutor settings.',
       saveError: (e) => `Save failed: ${e}`,
+      refresh: 'Refresh',
+      refreshing: 'Refreshing…',
+      brokenTitle: (n) => `${n} task model override(s) point to a missing model`,
+      brokenBody: 'Leftover overrides (such as built-in "llm-model-magpie") will not match DeepTutor+ models.',
+      brokenFix: 'Clear broken overrides',
       followChat: 'Follow main chat model (default)',
       followTask: 'Follow global task model (default)',
       unset: 'Unset (DeepTutor default)',
@@ -72,6 +77,11 @@
       saving: '保存中…',
       saved: '已保存并同步到 DeepTutor 配置。',
       saveError: (e) => `保存失败：${e}`,
+      refresh: '刷新状态',
+      refreshing: '刷新中…',
+      brokenTitle: (n) => `检测到 ${n} 项任务模型指向不存在的模型`,
+      brokenBody: '这些悬空引用（例如切换前遗留的内置占位 ID llm-model-magpie）在 DeepTutor+ 下无法匹配。',
+      brokenFix: '一键清理失效引用',
       followChat: '跟随主对话模型（默认）',
       followTask: '跟随全局任务模型（默认）',
       unset: '不指定（使用 DeepTutor 默认）',
@@ -119,11 +129,32 @@
     { key: 'embedding_model', group: 'rag', target: 'embedding', inputMode: 'combobox', label: 'Knowledge base embedding model', labels: { zh: '知识库嵌入模型 (Embedding)' }, hint: 'Full provider/model route for /v1/embeddings.', hints: { zh: '填写 provider/model 写入 /v1/embeddings，留空还原原配置。' }, advanced: true },
   ];
 
-  const snapshot = window.__DEEPTUTOR_SNAPSHOT__ || null;
-  const roleSpecs = Array.isArray(snapshot?.roleSpecs) && snapshot.roleSpecs.length
+  let snapshot = window.__DEEPTUTOR_SNAPSHOT__ || null;
+  let roleSpecs = Array.isArray(snapshot?.roleSpecs) && snapshot.roleSpecs.length
     ? snapshot.roleSpecs
     : FALLBACK_ROLES;
-  const models = Array.isArray(snapshot?.models) ? snapshot.models : [];
+  let models = usableModelsFrom(snapshot);
+
+  function usableModelsFrom(snap) {
+    if (!snap || snap.builtinConflict) return [];
+    const list = Array.isArray(snap.models) ? snap.models : [];
+    return list.filter((m) => m && m.id && m.id !== 'llm-model-magpie');
+  }
+
+  function snapshotFingerprint(snap) {
+    if (!snap) return 'null';
+    return JSON.stringify({
+      connected: Boolean(snap.connected),
+      builtinConflict: Boolean(snap.builtinConflict),
+      activeModelId: snap.activeModelId || null,
+      modelCount: snap.modelCount || 0,
+      models: Array.isArray(snap.models) ? snap.models.map((m) => [m.id, m.vision, m.reasoning]) : [],
+      roles: snap.roles || {},
+      brokenTaskOverrides: snap.brokenTaskOverrides || [],
+      embedding: snap.embedding || null,
+      mcp: snap.mcp || null,
+    });
+  }
 
   let savedOptions = {};
   if (typeof window.magpie !== 'undefined') {
@@ -140,6 +171,7 @@
       }
       if (typeof window.magpie.onAction === 'function') {
         window.magpie.onAction(() => {
+          refreshSnapshot({ forceRender: true, reloadOptions: true });
           root.scrollIntoView?.({ behavior: 'smooth' });
         });
       }
@@ -153,19 +185,96 @@
 
   // Merge current DeepTutor effective roles with any saved plugin options.
   const draftRoles = {};
-  const snapRoles = snapshot?.roles || {};
-  const optRoles = (savedOptions && typeof savedOptions.roles === 'object' && savedOptions.roles) || {};
-  const optEmbedding = typeof savedOptions?.embeddingModel === 'string' ? savedOptions.embeddingModel.trim() : '';
-  for (const spec of roleSpecs) {
-    if (spec.key === 'embedding_model') {
-      draftRoles[spec.key] = (typeof snapRoles[spec.key] === 'string' && snapRoles[spec.key])
-        || optEmbedding
-        || (typeof optRoles[spec.key] === 'string' ? optRoles[spec.key] : '');
-      continue;
+  let dirty = false;
+  let lastFingerprint = snapshotFingerprint(snapshot);
+  let refreshing = false;
+
+  function hydrateDraftRoles(snap, opts) {
+    const snapRoles = snap?.roles || {};
+    const optRoles = (opts && typeof opts.roles === 'object' && opts.roles) || {};
+    const optEmbedding = typeof opts?.embeddingModel === 'string' ? opts.embeddingModel.trim() : '';
+    const dropPlaceholder = Boolean(snap?.connected && !snap?.builtinConflict);
+    const sanitize = (v) => {
+      if (typeof v !== 'string') return '';
+      const trimmed = v.trim();
+      return dropPlaceholder && trimmed === 'llm-model-magpie' ? '' : trimmed;
+    };
+    for (const spec of roleSpecs) {
+      if (spec.key === 'embedding_model') {
+        draftRoles[spec.key] = sanitize(snapRoles[spec.key])
+          || sanitize(optEmbedding)
+          || sanitize(optRoles[spec.key]);
+        continue;
+      }
+      draftRoles[spec.key] = typeof snapRoles[spec.key] === 'string'
+        ? sanitize(snapRoles[spec.key])
+        : sanitize(optRoles[spec.key]);
     }
-    draftRoles[spec.key] = typeof snapRoles[spec.key] === 'string'
-      ? snapRoles[spec.key]
-      : (typeof optRoles[spec.key] === 'string' ? optRoles[spec.key] : '');
+  }
+
+  hydrateDraftRoles(snapshot, savedOptions);
+
+  let channel = null;
+  try {
+    if (typeof BroadcastChannel === 'function') {
+      channel = new BroadcastChannel('magpie-deeptutor-ui');
+      channel.addEventListener('message', () => {
+        refreshSnapshot({ reloadOptions: true, overwriteDraft: !dirty });
+      });
+    }
+  } catch {
+    channel = null;
+  }
+
+  function loadSnapshotScript() {
+    return new Promise((resolve) => {
+      const prev = document.querySelector('script[data-dt-snapshot="1"]');
+      const script = document.createElement('script');
+      script.dataset.dtSnapshot = '1';
+      script.src = `catalog-data.js?t=${Date.now()}`;
+      const finish = (ok) => {
+        if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+        resolve(ok);
+      };
+      script.onload = () => finish(true);
+      script.onerror = () => {
+        if (script.parentNode) script.parentNode.removeChild(script);
+        resolve(false);
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+  async function refreshSnapshot({ forceRender = false, reloadOptions = false, overwriteDraft = false } = {}) {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      await loadSnapshotScript();
+      if (reloadOptions && window.magpie?.options?.get) {
+        try {
+          savedOptions = (await window.magpie.options.get()) || savedOptions;
+        } catch {
+          // Keep existing savedOptions if host bridge is temporarily busy.
+        }
+      }
+      const nextSnap = window.__DEEPTUTOR_SNAPSHOT__ || null;
+      const nextFp = snapshotFingerprint(nextSnap);
+      if (nextFp !== lastFingerprint || forceRender) {
+        lastFingerprint = nextFp;
+        snapshot = nextSnap;
+        roleSpecs = Array.isArray(snapshot?.roleSpecs) && snapshot.roleSpecs.length
+          ? snapshot.roleSpecs
+          : FALLBACK_ROLES;
+        models = usableModelsFrom(snapshot);
+        if (!dirty || overwriteDraft) {
+          hydrateDraftRoles(snapshot, savedOptions);
+          if (overwriteDraft) dirty = false;
+        }
+        render();
+      }
+    } finally {
+      refreshing = false;
+    }
   }
 
   // In the compact Agents panel, collapse advanced groups by default; in the
@@ -243,6 +352,7 @@
     select.value = current;
     select.addEventListener('change', () => {
       draftRoles[spec.key] = select.value;
+      dirty = true;
       statusText = '';
       statusKind = '';
       updateStatusEl();
@@ -274,6 +384,7 @@
 
     input.addEventListener('input', () => {
       draftRoles[spec.key] = input.value.trim();
+      dirty = true;
       statusText = '';
       statusKind = '';
       updateStatusEl();
@@ -323,9 +434,18 @@
       if (window.magpie?.options?.set) {
         savedOptions = (await window.magpie.options.set(nextOptions)) || nextOptions;
       }
+      dirty = false;
       lastSaveMs = Date.now();
       statusText = t.saved;
       statusKind = 'ok';
+      try {
+        channel?.postMessage({ type: 'saved', at: lastSaveMs });
+      } catch {
+        // Ignore broadcast failures.
+      }
+      setTimeout(() => {
+        refreshSnapshot({ reloadOptions: true, overwriteDraft: !dirty });
+      }, 450);
     } catch (error) {
       statusText = t.saveError(error?.message || String(error));
       statusKind = 'error';
@@ -339,7 +459,7 @@
   function renderSaveButton() {
     const btn = root.querySelector('[data-action="save"]');
     if (!btn) return;
-    btn.disabled = saving;
+    btn.disabled = saving || Boolean(snapshot?.builtinConflict);
     btn.textContent = saving ? dict().saving : dict().save;
   }
 
@@ -379,6 +499,16 @@
       pills.appendChild(defPill);
     }
 
+    const refreshBtn = document.createElement('button');
+    refreshBtn.type = 'button';
+    refreshBtn.className = 'dt-btn dt-btn-compact';
+    refreshBtn.textContent = refreshing ? t.refreshing : t.refresh;
+    refreshBtn.disabled = refreshing;
+    refreshBtn.addEventListener('click', () => {
+      refreshSnapshot({ forceRender: true, reloadOptions: true, overwriteDraft: !dirty });
+    });
+    pills.appendChild(refreshBtn);
+
     header.append(titleBlock, pills);
     wrap.appendChild(header);
 
@@ -400,6 +530,33 @@
       const body = document.createElement('span');
       body.textContent = t.noModelsBody;
       banner.append(strong, body);
+      wrap.appendChild(banner);
+    }
+
+    // Broken task overrides warning (e.g. stale `llm-model-magpie` references)
+    const broken = Array.isArray(snapshot?.brokenTaskOverrides) ? snapshot.brokenTaskOverrides : [];
+    if (snapshot?.connected && !snapshot?.builtinConflict && broken.length > 0) {
+      const banner = document.createElement('div');
+      banner.className = 'dt-banner is-warn dt-banner-row';
+      const textWrap = document.createElement('div');
+      const strong = document.createElement('strong');
+      strong.textContent = t.brokenTitle(broken.length);
+      const body = document.createElement('span');
+      body.textContent = t.brokenBody;
+      textWrap.append(strong, body);
+      const fixBtn = document.createElement('button');
+      fixBtn.type = 'button';
+      fixBtn.className = 'dt-btn';
+      fixBtn.textContent = t.brokenFix;
+      fixBtn.addEventListener('click', () => {
+        const brokenRoles = new Set(broken.map((b) => b.role));
+        for (const roleKey of brokenRoles) {
+          if (roleKey in draftRoles) draftRoles[roleKey] = '';
+        }
+        render();
+        saveDraft();
+      });
+      banner.append(textWrap, fixBtn);
       wrap.appendChild(banner);
     }
 
@@ -446,6 +603,7 @@
     batchBtn.type = 'button';
     batchBtn.className = 'dt-btn';
     batchBtn.textContent = t.batchApply;
+    batchBtn.disabled = Boolean(snapshot?.builtinConflict) || models.length === 0;
     batchBtn.addEventListener('click', () => {
       if (!batchSelect.value) return;
       for (const spec of roleSpecs) {
@@ -453,6 +611,7 @@
           draftRoles[spec.key] = batchSelect.value;
         }
       }
+      dirty = true;
       render();
     });
 
@@ -465,6 +624,7 @@
     resetBtn.textContent = t.resetAll;
     resetBtn.addEventListener('click', () => {
       for (const spec of roleSpecs) draftRoles[spec.key] = '';
+      dirty = true;
       render();
     });
 
@@ -472,7 +632,7 @@
     saveBtn.type = 'button';
     saveBtn.className = 'dt-btn is-primary';
     saveBtn.dataset.action = 'save';
-    saveBtn.disabled = saving;
+    saveBtn.disabled = saving || Boolean(snapshot?.builtinConflict);
     saveBtn.textContent = saving ? t.saving : t.save;
     saveBtn.addEventListener('click', saveDraft);
 
@@ -572,4 +732,21 @@
   }
 
   render();
+
+  // Keep Agents panel and Sidebar page live-synchronized even when Magpie
+  // keeps an iframe mounted across model switches or caches catalog-data.js.
+  refreshSnapshot({ reloadOptions: false });
+  window.addEventListener('focus', () => {
+    refreshSnapshot({ reloadOptions: true });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      refreshSnapshot({ reloadOptions: true });
+    }
+  });
+  setInterval(() => {
+    if (document.visibilityState === 'visible' && !saving) {
+      refreshSnapshot();
+    }
+  }, 2500);
 })();
